@@ -239,7 +239,7 @@ if(this.destination){ribbon(m,this.destination.route,.18,.34,[.03,.48,.51]);cons
 return m;
 }
 drawMesh(buffer:WebGLBuffer,count:number){const gl=this.gl!,prog=this.prog!;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);const attrs:[string,number,number][]=[['aP',3,0],['aN',3,3],['aC',3,6],['aE',1,9],['aUV',2,10],['aT',1,12]];for(const [name,size,offset] of attrs){const a=gl.getAttribLocation(prog,name);if(a>=0){gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,size,gl.FLOAT,false,52,offset*4);}}gl.drawArrays(gl.TRIANGLES,0,count);}
-frame(t:number){if(this.disposed)return;const dt=Math.min(.05,this.last?(t-this.last)/1000:.016);this.last=t;this.update(dt);
+frame(t:number){if(this.disposed)return;const elapsed=this.last?Math.max(0,(t-this.last)/1000):.016;const dt=Math.min(.05,elapsed);this.last=t;this.update(dt);
 let eye:V3,target:V3;const sy=Math.sin(this.yaw),cy=Math.cos(this.yaw),gy=this.groundOffset(this.x,this.z);
 if(this.onTram){const bodies=this.tramBodiesAt(),front=bodies[this.tramDirection>0?4:0]||bodies[0];if(this.third){const back=14;eye=[this.x-sy*back,5.4+gy,this.z+cy*back];target=[this.x+sy*10,2.1+gy+this.pitch*10,this.z-cy*10];}else if(front){const h=front.yaw+(this.tramDirection<0?Math.PI:0),fx=Math.sin(h),fz=-Math.cos(h);eye=[front.x+fx*2.9,2.15,front.z+fz*2.9];target=[eye[0]+sy*18,eye[1]+this.pitch*15,eye[2]-cy*18];}else{eye=[this.x,2.2,this.z];target=[this.x+sy*15,2.2+this.pitch*15,this.z-cy*15];}}
 else if(this.third){const back=this.driving?6.65+Math.min(1.15,Math.abs(this.speed)*.035):5;eye=[this.x-sy*back,(this.driving?3.05:3.1+this.jump)+gy,this.z+cy*back];target=[this.x+sy*8,1.5+gy+this.pitch*10,this.z-cy*8];}

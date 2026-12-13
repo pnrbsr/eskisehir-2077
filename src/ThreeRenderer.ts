@@ -2729,8 +2729,8 @@ export class ThreeRenderer {
 
   render(state: RenderFrameState) {
     const canvas = this.renderer.domElement;
-    const now=performance.now();if(this.frameAt&&now-this.frameAt<500)this.frameMs=this.frameMs*.92+(now-this.frameAt)*.08;this.frameAt=now;
-    if(now-this.autoAt>2200){if(this.frameMs>29)this.resolutionScale=Math.max(.7,this.resolutionScale-.08);else if(this.frameMs<18)this.resolutionScale=Math.min(1,this.resolutionScale+.025);this.autoAt=now;}
+    const now=performance.now();if(this.frameAt){const sample=Math.min(100,Math.max(0,now-this.frameAt));this.frameMs=this.frameMs*.9+sample*.1;}this.frameAt=now;
+    if(now-this.autoAt>1400){if(this.frameMs>24)this.resolutionScale=Math.max(.58,this.resolutionScale-.1);else if(this.frameMs<17)this.resolutionScale=Math.min(.9,this.resolutionScale+.02);this.autoAt=now;}
     const dpr = ([.65,.9,Math.min(1.25,window.devicePixelRatio||1)][state.quality]||.9)*this.resolutionScale;
     const w = Math.max(1, canvas.clientWidth || 1280);
     const h = Math.max(1, canvas.clientHeight || 720);
@@ -2752,8 +2752,8 @@ export class ThreeRenderer {
       }
       this.snowNearPoints.visible = true;
       this.snowFarPoints.visible = true;
-      this.snowNearPoints.geometry.setDrawRange(0,[395,790,1580][state.quality]||790);
-      this.snowFarPoints.geometry.setDrawRange(0,[505,1010,2020][state.quality]||1010);
+      this.snowNearPoints.geometry.setDrawRange(0,[240,440,840][state.quality]||440);
+      this.snowFarPoints.geometry.setDrawRange(0,[310,560,1060][state.quality]||560);
       if(this.scene.fog instanceof THREE.FogExp2)this.scene.fog.density=[.0065,.0045,.0028][state.quality]||.0045;
       this.camera.far=1800;this.camera.updateProjectionMatrix();
       this.cullX=Infinity;
@@ -2776,8 +2776,8 @@ export class ThreeRenderer {
     }
 
     // Stream high-res street-facing 3D shop signboards, Turkish street signs & animated taste-stop crowds
-    this.updateNearbySignage(state.playerX, state.playerZ);
-    this.tasteStops?.update(state.clock, state.playerX, state.playerZ);
+    const moved=Math.hypot(state.playerX-this.signRefreshPos[0],state.playerZ-this.signRefreshPos[1]);
+    if(moved>0.22){this.updateNearbySignage(state.playerX, state.playerZ);this.tasteStops?.update(state.clock, state.playerX, state.playerZ);}
 
     // Texel-snapped directional sun shadow frustum following the player
     const snap = 2.0;
@@ -2806,7 +2806,7 @@ export class ThreeRenderer {
     }
 
     // Update ESTRAM tram
-    this.tramGroup.visible = state.tram.length === 5&&state.tram.some(t=>Math.hypot(t.x-state.playerX,t.z-state.playerZ)<([210,340,560][state.quality]||340));
+    this.tramGroup.visible = state.tram.length === 5&&state.tram.some(t=>Math.hypot(t.x-state.playerX,t.z-state.playerZ)<([135,190,310][state.quality]||190));
     for (let j = 0; j < state.tram.length && j < this.tramCars.length; j++) {
       const t = state.tram[j];
       const tc = this.tramCars[j];
