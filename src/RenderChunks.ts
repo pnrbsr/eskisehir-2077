@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-export type StaticCell={object:THREE.Object3D;minX:number;minZ:number;maxX:number;maxZ:number};
+export type StaticCell={object:THREE.Object3D;minX:number;minZ:number;maxX:number;maxZ:number;visible?:boolean};
 
 /** Keep world coordinates/UVs intact but give frustum culling local bounds. */
 export function chunkGeometry(original:THREE.BufferGeometry,cellSize=160){
@@ -15,4 +15,4 @@ export function splitInstances(scene:THREE.Scene,cellSize=160){const originals:T
     for(const list of buckets.values()){const inst=new THREE.InstancedMesh(original.geometry,original.material,list.length);inst.matrix.copy(original.matrix);inst.matrixAutoUpdate=false;inst.castShadow=original.castShadow;inst.receiveShadow=original.receiveShadow;list.forEach((m,i)=>inst.setMatrixAt(i,m));inst.instanceMatrix.needsUpdate=true;inst.computeBoundingBox();inst.computeBoundingSphere();parent.add(inst);}parent.remove(original);original.dispose();}
 }
 export function collectStaticCells(scene:THREE.Scene,exclude:THREE.Object3D){scene.updateMatrixWorld(true);const cells:StaticCell[]=[];for(const object of scene.children){if(object===exclude||object instanceof THREE.Light||!((object as THREE.Mesh).isMesh||object instanceof THREE.Group))continue;const box=new THREE.Box3().setFromObject(object);if(box.isEmpty())continue;cells.push({object,minX:box.min.x,minZ:box.min.z,maxX:box.max.x,maxZ:box.max.z});}return cells;}
-export function updateCellVisibility(cells:StaticCell[],x:number,z:number,radius:number){const r2=radius*radius;for(const c of cells){const dx=Math.max(c.minX-x,0,x-c.maxX),dz=Math.max(c.minZ-z,0,z-c.maxZ);c.object.visible=dx*dx+dz*dz<r2;}}
+export function updateCellVisibility(cells:StaticCell[],x:number,z:number,radius:number){for(const c of cells){const dx=Math.max(c.minX-x,0,x-c.maxX),dz=Math.max(c.minZ-z,0,z-c.maxZ),limit=radius*(c.visible?1.12:.88);c.visible=dx*dx+dz*dz<limit*limit;c.object.visible=c.visible;}}

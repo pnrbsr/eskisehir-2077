@@ -2730,8 +2730,10 @@ export class ThreeRenderer {
   render(state: RenderFrameState) {
     const canvas = this.renderer.domElement;
     const now=performance.now();if(this.frameAt){const sample=Math.min(100,Math.max(0,now-this.frameAt));this.frameMs=this.frameMs*.9+sample*.1;}this.frameAt=now;
-    if(now-this.autoAt>1400){if(this.frameMs>24)this.resolutionScale=Math.max(.58,this.resolutionScale-.1);else if(this.frameMs<17)this.resolutionScale=Math.min(.9,this.resolutionScale+.02);this.autoAt=now;}
-    const dpr = ([.65,.9,Math.min(1.25,window.devicePixelRatio||1)][state.quality]||.9)*this.resolutionScale;
+    if(now-this.autoAt>1100){if(this.frameMs>23)this.resolutionScale=Math.max(.48,this.resolutionScale-.09);else if(this.frameMs<16.2)this.resolutionScale=Math.min(.88,this.resolutionScale+.012);this.autoAt=now;}
+    const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
+    const qualityDpr=mobile?[.48,.62,.76][state.quality]||.62:[.65,.9,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.9;
+    const dpr = qualityDpr*this.resolutionScale;
     const w = Math.max(1, canvas.clientWidth || 1280);
     const h = Math.max(1, canvas.clientHeight || 720);
     if (w!==this.viewportWidth || h!==this.viewportHeight || dpr!==this.viewportRatio) {
@@ -2758,7 +2760,8 @@ export class ThreeRenderer {
       this.camera.far=1800;this.camera.updateProjectionMatrix();
       this.cullX=Infinity;
     }
-    if(now-this.cullAt>250||Math.hypot(state.playerX-this.cullX,state.playerZ-this.cullZ)>12){updateCellVisibility(this.staticCells,state.playerX,state.playerZ,[210,340,560][state.quality]||340);this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=now;}
+    const cullRadius=mobile?[275,340,420][state.quality]||340:[235,350,560][state.quality]||350;
+    if(now-this.cullAt>160||Math.hypot(state.playerX-this.cullX,state.playerZ-this.cullZ)>7){updateCellVisibility(this.staticCells,state.playerX,state.playerZ,cullRadius);this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=now;}
 
     // Camera
     this.camera.position.set(state.eye[0], state.eye[1], state.eye[2]);
@@ -2806,7 +2809,7 @@ export class ThreeRenderer {
     }
 
     // Update ESTRAM tram
-    this.tramGroup.visible = state.tram.length === 5&&state.tram.some(t=>Math.hypot(t.x-state.playerX,t.z-state.playerZ)<([135,190,310][state.quality]||190));
+    this.tramGroup.visible = state.tram.length === 5&&state.tram.some(t=>Math.hypot(t.x-state.playerX,t.z-state.playerZ)<(mobile?[110,145,190][state.quality]||145:[135,190,310][state.quality]||190));
     for (let j = 0; j < state.tram.length && j < this.tramCars.length; j++) {
       const t = state.tram[j];
       const tc = this.tramCars[j];
