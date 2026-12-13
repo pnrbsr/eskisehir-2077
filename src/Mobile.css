@@ -1,4 +1,4 @@
-.mobile-menu,.mobile-shortcuts,.mobile-help,.list-back{display:none}
+.mobile-menu,.mobile-shortcuts,.mobile-help,.list-back,.winter .city-actions>button.call-tram{display:none}
 /* Use the visible viewport inside the safe area, including while searching. */
 @media (max-width:760px),(max-height:540px),(pointer:coarse){
   .winter.game-shell{
@@ -46,7 +46,7 @@
   .winter .mobile-help{display:block}
   .winter .guide-grid,.winter .desktop-help,.winter .controls,.winter .top-buttons,
   .winter .player-mode,.winter .weather,.winter .edition,.winter .map-key,
-  .winter .city-actions>button:not(.call-car),.winter .city-actions kbd{display:none}
+  .winter .city-actions>button:not(.call-car,.call-tram),.winter .city-actions kbd{display:none}
   .winter .full-map{height:clamp(150px,44dvh,420px);min-height:0;clear:both}
   .winter .activity-options{clear:both;gap:10px;margin-top:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
   .winter .activity-options article{padding:14px;min-width:0}
@@ -89,13 +89,14 @@
   .winter .game-title .district{font-size:9px;letter-spacing:.3px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .winter .top-right{right:var(--r);top:var(--t);width:clamp(84px,21vw,118px)}
   .winter .mobile-menu,.winter .city-actions{position:absolute;top:calc(var(--t) + 50px);left:var(--l);display:flex;z-index:8}
-  .winter .mobile-menu,.winter .city-actions>.call-car{
+  .winter .mobile-menu,.winter .city-actions>:is(.call-car,.call-tram){
     border:1px solid #ffffff63;align-items:center;justify-content:center;min-height:44px;
     border-radius:12px;padding:6px 10px;font:700 13px system-ui;letter-spacing:0;
   }
-  .winter .mobile-menu{background:#15394cf5;color:white;width:78px}
-  .winter .city-actions{left:calc(var(--l) + 84px)}
-  .winter .city-actions>.call-car{width:clamp(100px,calc(100vw - 202px),148px);font-size:11px;line-height:1.25}
+  .winter .mobile-menu{background:#15394cf5;color:white;width:68px;padding-inline:4px}
+  .winter .city-actions{left:calc(var(--l) + 73px);right:calc(var(--r) + clamp(84px,21vw,118px) + 6px);max-width:270px;flex-direction:row;align-items:stretch;gap:5px}
+  .winter .city-actions>button:is(.call-car,.call-tram){display:flex;flex:1 1 0;min-width:0;padding:4px 2px;font-size:11px;line-height:1.2;white-space:normal;text-align:center;overflow-wrap:anywhere;touch-action:manipulation}
+  .winter .city-actions>button.call-tram{background:#a9370c;color:white;border-color:#ffd2af}
   .winter .city-actions:empty,.winter.reels-mode .mobile-menu,.winter.modal-open .mobile-menu{display:none}
   .winter .mobile-controls{
     display:flex;position:absolute;left:var(--l);right:var(--r);bottom:var(--b);

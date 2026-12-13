@@ -3,6 +3,7 @@
 export type Language='tr'|'en';
 
 const phrases:Record<string,string>={
+'Tramvay durağına rota':'Route to tram stop',
 // App shell, HUD and menus
 'ŞEHİR ROTASI':'CITY ROUTE','KIŞ':'WINTER','Harita bağlantısı kuruluyor':'Connecting to map','Harita bağlantısı kuruluyor…':'Connecting to map…','Harita dosyası okunuyor…':'Reading map file…',
 'İleri':'Forward','Geri':'Back','Sola dön':'Turn left','Sağa dön':'Turn right','Gerçek Eskişehir sokak verileriyle 3D kış sahnesi':'3D winter scene built from real Eskişehir street data','Oyun menüsünü aç':'Open game menu','Şehir işlemleri':'City actions',
