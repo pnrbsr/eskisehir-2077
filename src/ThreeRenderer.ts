@@ -436,6 +436,7 @@ export class ThreeRenderer {
   boats: { group: THREE.Group; baseY: number; phase: number }[] = [];
   castlePos: P | null = null;
   tasteStops: TasteStops3D | null = null;
+  jet: THREE.Group;
 
   // Dynamic visual pools
   carPool = new Map<string, CarInstance>();
@@ -502,6 +503,19 @@ export class ThreeRenderer {
     scene.background = new THREE.Color(0xcbdde9);
     scene.fog = new THREE.FogExp2(0xd2e1ee, 0.00172);
     this.scene = scene;
+    this.jet = new THREE.Group();
+    const jetMat = new THREE.MeshBasicMaterial({color:0x263b4a});
+    const jetBody = new THREE.Mesh(new THREE.ConeGeometry(.85,8,6),jetMat);
+    jetBody.rotation.z = Math.PI / 2;
+    this.jet.add(jetBody);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(3.8,.08,.42),jetMat);
+    wing.position.x = -1.1;
+    this.jet.add(wing);
+    const jetGlow = new THREE.Mesh(new THREE.SphereGeometry(.32,8,6),new THREE.MeshBasicMaterial({color:0xffa43a}));
+    jetGlow.position.x = -4.05;
+    this.jet.add(jetGlow);
+    this.jet.visible=false;
+    scene.add(this.jet);
 
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.14, 1800);
 
@@ -3004,6 +3018,13 @@ export class ThreeRenderer {
 
   render(state: RenderFrameState) {
     const canvas = this.renderer.domElement;
+    const jetCycle = state.clock % 52;
+    this.jet.visible = jetCycle > 12 && jetCycle < 31;
+    if(this.jet.visible){
+      const t=(jetCycle-12)/19;
+      this.jet.position.set(state.playerX-520+1040*t,155,state.playerZ-260+Math.sin(t*Math.PI)*90);
+      this.jet.rotation.y=Math.PI*.5+Math.atan2(90*Math.PI*Math.cos(t*Math.PI)/19,1040/19);
+    }
     const now=performance.now();if(this.frameAt){const sample=Math.min(100,Math.max(0,now-this.frameAt));this.frameMs=this.frameMs*.9+sample*.1;}this.frameAt=now;
     if(now-this.autoAt>650){if(this.frameMs>23)this.resolutionScale=Math.max(.56,this.resolutionScale-.075);else if(this.frameMs<17.5)this.resolutionScale=Math.min(.92,this.resolutionScale+.012);this.autoAt=now;}
     const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;

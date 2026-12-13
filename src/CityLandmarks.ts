@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {venues,stairs,attached} from './LocalPlaces';
 import type {MapData} from './MapData';
 
 // Batch the solid parts of each landmark into one static mesh.
@@ -124,6 +125,68 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
       figure(top,0xf0e8d6,'top');finish();
     }
   }
+  const timber=0x563322;
+  function konak(o:T.Object3D,w:number,d:number,seed:number){
+    const paint=[0xf8e7c7,0xca7155,0xe6b557,0x95bcb8,0xa2af76,0xe49c85][seed%6];
+    box(o,0,3.1,-d/2,w,6.2,d,paint);
+    for(const side of [-1,1]){
+      const roof=place(o,0,6.79,-d/2+side*d/4);
+      roof.rotation.x=side*.31;
+      box(roof,0,0,0,w+.85,.23,d*.56+.42,0x99442e);
+      box(roof,0,.135,0,w+.76,.07,d*.53,.0+0xe1e6e7);
+      box(o,side*(w/2-.1),3.08,.04,.2,6.2,.18,timber);
+    }
+    box(o,0,3.1,.05,w,.23,.21,timber);
+    box(o,0,4.63,.39,w*.62,2.96,.9,paint);
+    box(o,0,6.11,.47,w*.65,.22,1.2,timber);
+    box(o,0,3.28,.47,w*.65,.22,1,timber);
+    for(const i of [-1,0,1]){
+      box(o,i*1.36,4.74,.86,1.07,1.99,.13,timber);
+      box(o,i*1.36,4.74,.94,.82,1.72,.05,i===0?0xe7ba77:0x405063);
+      box(o,i*1.36,4.9,.98,.89,.1,.07,timber);
+    }
+    box(o,0,1.39,.08,1.62,2.78,.2,timber);
+    for(const i of [-1,1])box(o,i*2.46,1.72,.07,1.42,1.69,.16,0x394452);
+    box(o,w*.29,7,-d*.55,.64,2.15,.7,0x9a543d);
+  }
+  for(const b of data.buildings){
+    if(b.tags.localModel!=='konak'||b.id<-300000)continue;
+    const [a,q]=b.points;
+    konak(place(root,(a[0]+q[0])/2,0,(a[1]+q[1])/2,Math.atan2(a[1]-q[1],q[0]-a[0])),8,7,-b.id);
+    finish();
+  }
+  for(const [id,key,name,x,z,yaw,w,color] of venues){
+    if(!data.pois.some(p=>p.id===id))continue;
+    const o=place(root,x,0,z,yaw);
+    if(key==='ibis'){
+      for(const a of [0,Math.PI]){
+        const side=place(root,-526.57,0,-489.64,yaw+a);
+        box(side,0,22.3,5.58,8.2,5.2,.5,color);
+        label(side,'ibis',7,4.6,22.3,5.86,'#c61c32','#ffffff');
+        box(side,0,2.1,5.49,7,4.2,.28,0x213840);
+        box(side,0,4.2,6.55,10,.48,3,color);
+        label(side,'ibis ESKİŞEHİR',7,1,4.35,8.1,'#b70f30','#ffffff');
+        for(let i=-4;i<=4;i++)box(side,i*4.9,11,5.4,.24,21,.25,0xc0a18c);
+      }
+    }else{
+      if(z>1200)konak(o,w,4.6,Math.abs(id));
+      else if(!attached.has(id))box(o,0,1.85,-2.3,w,3.7,4.6,timber);
+      box(o,0,1.49,.19,w-.2,2.86,.2,0x24323a);
+      for(const side of [-1,1]){
+        box(o,side*w*.292,1.48,.32,w*.32,2.05,.1,0xd9a263);
+        for(let j=0;j<3;j++){
+          box(o,side*w*.292,.65+j*.57,.41,w*.32,.09,.16,timber);
+          if(key==='adimlar')for(let k=0;k<12;k++)box(o,side*w*.292+(k-5.5)*.19,.91+j*.57,.41,.16,.34+.06*(k%3),.1,[0x63402d,0x2f5763,0x953a25,0xe2cd90][(j+k)%4]);
+        }
+        box(o,side*.73,1.36,.38,.13,2.72,.16,timber);
+      }
+      box(o,0,3.17,.27,w,.91,.47,color);
+      label(o,key==='adimlar'?'ADIMLAR KİTAP CAFE':name,w-.18,.85,3.17,.53,'#'+color.toString(16).padStart(6,'0'),'#fff4db');
+      const awning=place(o,0,2.67,.86);awning.rotation.x=.19;
+      for(let i=0;i<11;i++)box(awning,(i-5)*w/11,0,0,w/11,.12,1.14,i%2?0xf0dbb1:color);
+    }
+    finish();
+  }
   if(data.pois.some(p=>p.id===3683087002)){
     const ship=place(root,-3906.61,0,1480.5);
     oval(ship,0,.45,0,10.4,2.2,3.3,0x683823);
@@ -150,6 +213,13 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
     finish();
   }
   if(data.buildings.some(b=>b.id===1061164222)){
+    const s=stairs,entry=place(root,s.x,0,s.z,s.yaw);
+    for(let i=0;i<s.count;i++){
+      const h=(s.count-i)*s.rise;
+      box(entry,0,h/2,(i+.5)*s.run,s.width,h,s.run,i%2?0xb1ada7:0xc2bdb5);
+    }
+    box(entry,0,3.7,.1,7,3.4,.28,0x273e48);
+    label(entry,'OMM',4,1.25,6,.23,'#513320','#fff5d8');
     const museum=place(root,290.56,9.3,1259.74);
     for(let k=0;k<3;k++){
       const level=place(museum,0,k*3,0,k*.27-.35);

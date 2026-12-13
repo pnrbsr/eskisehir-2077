@@ -1,3 +1,4 @@
+import {venues,attached,footprint} from './LocalPlaces.ts';
 export type P=[number,number];
 export type Tags=Record<string,string>;
 export type Path={id:number;points:P[];name:string;type:string;width:number;bridge:boolean;tags:Tags};
@@ -102,6 +103,17 @@ if(data.stops?.some(s=>s.name.startsWith('Ulus Anıtı'))&&!pois.some(p=>p.id===
 // The street is mapped, but the archive has no door coordinates for No. 6.
 if(roads.some(r=>r.name==='Erenkuş Sokak')&&!pois.some(p=>p.name==='Kare Kahve'&&Math.hypot(p.x+1850,p.z-840)<160)){
   pois.push({id:-260006,x:-1859,z:840,name:'Kare Kahve',type:'cafe',tags:{amenity:'cafe','addr:street':'Erenkuş Sokak','addr:housenumber':'6','addr:neighbourhood':'Kırmızıtoprak','addr:postcode':'26020','addr:district':'Odunpazarı',fixme:'Yaklaşık konum'}});
+}
+if(buildings.some(b=>b.id===1061164222)&&buildings.some(b=>b.id===278687614)){
+  for(const [id,,name,x,z,yaw,w,,street,no,type] of venues){
+    let p=pois.find(p=>p.id===id);
+    if(!p){p={id,name,x,z,type};pois.push(p);}
+    p.name=name;
+    p.tags={...p.tags,...street&&{'addr:street':street},...no&&{'addr:housenumber':no}};
+    if(id===-260037)p.tags.fixme='Yaklaşık konum';
+    if(!attached.has(id)&&!buildings.some(b=>b.id===-90000000000-id))
+      buildings.push(footprint(-90000000000-id,x,z,yaw,w,4.6,z>1200));
+  }
 }
 return {...data,buildings,roads,waters,pois};
 }

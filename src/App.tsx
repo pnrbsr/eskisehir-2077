@@ -87,7 +87,7 @@ const content=<main ref={localizedRoot} className={'game-shell winter '+(reelsMo
   {s.driving?<div className="dpad">{touch('s','Geri')}{touch('shift','Hızlan')}{touch('a','←')}{touch('d','→')}</div>:
   !s.onTram&&<div className="dpad">{touch('w','↑')}<div>{touch('a','↶')}{touch('s','↓')}{touch('d','↷')}</div></div>}
   <div className="mobile-actions">
-    <button onClick={()=>act('c')}>Kamera</button>
+    <button onClick={()=>act('c')}>Kamera</button><button onClick={()=>act('k')}>{s.sledding?'Kızağı bırak':'Kızak'}</button>
     {s.onTram?touch('w','Hızlan'):<>
       <button onClick={()=>act('e')}>{s.driving?'İn':s.carDistance<7?'Bin':'Etkileş'}</button>
       {s.driving?touch('w','Gaz'):<button type="button" className={mobileRun?'is-active':''} aria-pressed={mobileRun} onClick={()=>setMobileRun(active=>{if(active)game.current?.keys.delete('shift');else game.current?.keys.add('shift');return !active})}>{mobileRun?'Koşu açık':'Koş'}</button>}

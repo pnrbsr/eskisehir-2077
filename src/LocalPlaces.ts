@@ -1,0 +1,35 @@
+import type {P,Building} from './MapData';
+
+// Street-facing facade anchors in game metres, independent of OSM POI centroids.
+// [id,slug,name,x,z,yaw,width,colour,street,number,kind]
+export const venues=[
+  [278687614,'ibis','İbis Eskişehir Otel',-532.53,-492.92,-2.909,8,0xbc2031,'','', 'hotel'],
+  [-260030,'adimlar','Adımlar Kitap Cafe · Adımlar Kitabevi',-240.4,-180.4,2.21,8,0x15625a,'İsmet İnönü 1 Caddesi','17/B','cafe'],
+  [-260031,'gloria',"Gloria Jean’s Coffees Adalar",-326.7,-142.9,2.29,7,0x722849,'Porsuk Bulvarı','25','cafe'],
+  [-260032,'riverside','Riverside Cafe Bistro',-297.7,-124.9,2.13,6,0x14637a,'Porsuk Bulvarı','','cafe'],
+  [-260035,'titanik','Titanik Cafe 1985',-222,-85.3,2.006,5.6,0x204673,'Porsuk Bulvarı','','cafe'],
+  [4449417191,'travelers','Traveler’s Cafe Bar',-228,-88.1,2.006,5.6,0x8b3d24,'Porsuk Bulvarı','7','pub'],
+  [9733293369,'puga','Puga Coffee',-234,-90.9,2.006,5.6,0x9f5620,'Porsuk Bulvarı','','cafe'],
+  [7054279344,'marpuc','Marpuç Nargile',-307,-128,2.13,6.4,0x524032,'Porsuk Bulvarı','','cafe'],
+  [4545219389,'starbucks-adalar','Starbucks Adalar',-257.07,-93.69,2.567,7,0x005b46,'Porsuk Bulvarı','','cafe'],
+  [9733299330,'paris','Cafe de Paris',-214.21,-130.67,-.491,6.5,0x7f292e,'Porsuk Bulvarı','10','cafe'],
+  [-260036,'aynali','Ayten Usta · Aynalı Kahve',435.7,1306,-1.64,8,0x225549,'Kemal Zeytinoğlu Caddesi','13/A','restaurant'],
+  [-260037,'inci','İnci Börek · Odunpazarı',528,1409,-.544,7,0x9a3025,'Kurşunlu Cami Sokak','19','bakery'],
+] as const;
+export const attached=new Set([278687614,4545219389,9733299330]);
+export const venueIds=new Set<number>(venues.map(v=>v[0]));
+export const stairs={x:277.63,z:1264.595,yaw:-2.176,width:10,count:14,run:.42,rise:.145};
+export function stairHeight(x:number,z:number){
+  const s=stairs,dx=x-s.x,dz=z-s.z;
+  if(Math.abs(dx)>12||Math.abs(dz)>12)return 0;
+  const t=Math.sin(s.yaw),c=Math.cos(s.yaw),depth=dx*t+dz*c;
+  if(Math.abs(dx*c-dz*t)>s.width/2||depth<0)return 0;
+  return Math.max(0,s.count-Math.floor(depth/s.run))*s.rise;
+}
+export function footprint(id:number,x:number,z:number,yaw:number,w:number,d:number,house:boolean):Building{
+  const t=Math.sin(yaw),c=Math.cos(yaw);
+  const points:P[]=[[-w/2,0],[w/2,0],[w/2,-d],[-w/2,-d],[-w/2,0]].map(([u,v])=>[x+c*u+t*v,z-t*u+c*v]);
+  const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+  return {id,points,bounds:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)],
+    height:house?6.2:3.7,levels:house?2:1,tags:{building:house?'house':'retail',height:house?'6.2':'3.7',localModel:house?'konak':'cafe'}};
+}

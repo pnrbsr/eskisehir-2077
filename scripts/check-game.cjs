@@ -3,7 +3,7 @@ const path=require('node:path');
 const assert=require('node:assert/strict');
 const ts=require('typescript');
 const modules={};
-function load(name){
+function load(name){name=name.replace(/\.ts$/,"");
   if(modules[name])return modules[name];
   const output=modules[name]={};
   const source=fs.readFileSync(path.join(__dirname,'../src',name+'.ts'),'utf8');

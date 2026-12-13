@@ -2,6 +2,8 @@ import {readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {inflateSync} from 'node:zlib';
 import {bbox,parseMap,validateMap} from '../src/MapData.ts';
 import {sights} from '../src/Sights.ts';
+import {footprint} from '../src/LocalPlaces.ts';
+import {nearPath,inside,distance} from '../src/MapData.ts';
 
 // Read the zlib-compressed dense OSM blocks produced by province-archive.py.
 function integer(reader){
@@ -100,6 +102,33 @@ for(const [id,key,name,,x,z] of sights){
   if(existing)existing.name=name;
   else map.pois.push({id,name,x,z,type:key==='luletasi'?'museum':'attraction'});
 }
+// Decorative infill only where the archive has no building. Keep a circumscribed
+// clearance disk off the street, existing buildings, parks and destination pins.
+const streets=map.roads.filter(r=>nearPath([455,1325],r.points)<245);
+const plots=map.buildings.filter(b=>nearPath([455,1325],b.points)<250);
+const green=(map.parks||[]).filter(p=>nearPath([455,1325],p)<250);
+let houses=0;
+for(const r of streets){
+  if(!['residential','living_street','pedestrian'].includes(r.type))continue;
+  for(let i=1;i<r.points.length;i++){
+    const a=r.points[i-1],b=r.points[i],len=distance(a,b);
+    for(let k=6;k<len-4;k+=12)for(const side of [1,-1]){
+      const yaw=Math.atan2((b[1]-a[1])*side,(a[0]-b[0])*side);
+      const nx=Math.sin(yaw),nz=Math.cos(yaw);
+      const x=a[0]+(b[0]-a[0])*k/len-nx*(r.width/2+6.2);
+      const z=a[1]+(b[1]-a[1])*k/len-nz*(r.width/2+6.2);
+      if(x<347||x>582||z<1225||z>1430)continue;
+      const p=[x,z];
+      if(streets.some(s=>nearPath(p,s.points)<s.width/2+5.9)||
+         plots.some(b=>inside(p,b.points)||nearPath(p,b.points)<6.1)||
+         green.some(g=>inside(p,g)||nearPath(p,g)<6)||
+         map.pois.some(q=>Math.hypot(q.x-x,q.z-z)<8))continue;
+      const house=footprint(-270000-++houses,x+nx*3.5,z+nz*3.5,yaw,8,7,true);
+      plots.push(house);map.buildings.push(house);
+    }
+  }
+}
+console.log('Odunpazarı evleri',houses);
 console.log(counts,map.buildings.length,map.roads.length,map.pois.length,map.waters.length);
 console.log(map.pois.filter(p=>/kare|kanlıkavak|yht|eskişehir gar/i.test(p.name)||(/cafe|restaurant/.test(p.type)&&Math.hypot(p.x+1800,p.z-650)<650)).map(p=>[p.name,p.x,p.z]));
 if(process.argv.includes('--write')){
