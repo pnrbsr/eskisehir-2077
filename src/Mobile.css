@@ -162,6 +162,13 @@
   .winter .activity-hud-buttons button{min-height:40px;font-size:10px;letter-spacing:0;color:#ffe7b3}
   .winter .activity-hud.result{width:min(90%,380px)}
   .winter .attribution{bottom:2px;left:var(--l);font-size:8px}
+  /* Keep Netlify's injected badge above the phone safe area and clear of controls. */
+  .winter .mobile-controls{bottom:calc(var(--b) + 54px)}
+  .winter .activity-hud{bottom:calc(var(--b) + var(--pad) + 64px)}
+  .winter .tram-hud{bottom:calc(var(--b) + var(--pad) + 68px)}
+  .winter .speedometer{bottom:calc(var(--b) + var(--pad) + 70px)}
+  .winter .mission-card{bottom:calc(var(--b) + var(--pad) + 66px)}
+  .winter .attribution{bottom:calc(var(--b) + 2px);z-index:11}
 }
 @media (max-height:540px){
   .winter.game-shell{--key:44px;--b:max(12px,env(safe-area-inset-bottom))}
@@ -173,7 +180,7 @@
   .winter .speedometer{bottom:auto;top:calc(var(--t) + 84px)}
   .winter .destination-card{bottom:auto;top:calc(var(--t) + 54px);width:180px}
   .winter :is(.interaction,.nearby-place,.interact-mission,.tram-hud),.winter:has(.destination-card) :is(.interaction,.nearby-place){
-    bottom:var(--b);max-width:calc(100vw - var(--l) - var(--r) - 306px);padding:6px;max-height:40dvh;overflow:auto
+    bottom:calc(var(--b) + 54px);max-width:calc(100vw - var(--l) - var(--r) - 306px);padding:6px;max-height:40dvh;overflow:auto
   }
   .winter .tram-hud{padding:0}
   .winter .tram-hud-stop{padding:4px}
@@ -190,7 +197,7 @@
 }
 @media(max-width:480px) and (max-height:540px){
   .winter :is(.interaction,.nearby-place,.interact-mission,.tram-hud),.winter:has(.destination-card) :is(.interaction,.nearby-place){
-    max-width:90%;bottom:calc(var(--b) + var(--pad) + 6px)
+    max-width:90%;bottom:calc(var(--b) + 54px)
   }
   .winter .mobile-actions button{width:55px}
 }
