@@ -23,3 +23,19 @@ const warp=new RaceSession({...track,id:'warp'},[0,0]);warp.update(3,driver);war
 const reverse=new RaceSession({...track,id:'reverse'},[90,0]);reverse.update(3,{...driver,x:90});for(let x=89;x>=79;x--)reverse.update(.05,{...driver,x});assert.equal(reverse.state.checkpoint,0,'Driving backwards through a checkpoint must not count');
 const sprintAt=performance.now(),realSprint=createSprint(data,[0,0],false),planningMs=performance.now()-sprintAt;assert(realSprint.meters>=220&&realSprint.checkpoints.length>=4);assert(realSprint.points.every(p=>p.every(Number.isFinite)));
 console.log(JSON.stringify({checks:'spatial collision equivalence, chunk visibility, instance transforms, race countdown/finish/penalties/anti-teleport/direction: PASS',buildings:data.buildings.length,averageNearbyBuildings:Number(averageCandidates.toFixed(1)),fullScanMs:Number(fullScanMs.toFixed(1)),indexedScanMs:Number(indexedScanMs.toFixed(1)),indexBuildMs:Number(indexBuildMs.toFixed(1)),geometryChunks:chunks.length,nearbyChunks:visible,realRaceMeters:realSprint.meters,planningMs:Number(planningMs.toFixed(1))},null,2));
+
+const {City}=load('City');
+const caller=Object.assign(Object.create(City.prototype),{mapData:data,clock:0,walkRoads:[],traffic:[],tramLine:[],x:0,z:0,yaw:0,car:{x:300,z:0,yaw:0},keys:new Set()});
+caller.action('v');
+assert(caller.calledHere(),'No pickup near downtown');
+assert(!caller.playerBodyBlocked(caller.carBody()));
+const parked=caller.car;
+caller.traffic=[caller.carBody()];
+caller.action('v');
+assert(!caller.driving,'Occupied pickup must prevent entry');
+caller.action('v');
+assert.notEqual(caller.car,parked);
+assert(!caller.playerBodyBlocked(caller.carBody()));
+caller.action('v');
+assert(caller.driving&&caller.x===caller.car.x&&caller.z===caller.car.z);
+console.log('PASS: downtown pickup, blocked arrival, alternate parking and entry');

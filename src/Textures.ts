@@ -497,62 +497,64 @@ function buildFacadePack(
 
 function buildShopfront(anisotropy: number) {
   const w = 512;
-  const h = 256;
+  const h = 1024;
   const [c, g] = makeCanvas(w, h);
   const [ec, eg] = makeCanvas(w, h);
   const [rc, rg] = makeCanvas(w, h);
 
-  // Dark stone/slate commercial ground-floor base
-  g.fillStyle = '#3b4248';
-  g.fillRect(0, 0, w, h);
-  eg.fillStyle = '#000000';
-  eg.fillRect(0, 0, w, h);
-  rg.fillStyle = '#d2d2d2';
-  rg.fillRect(0, 0, w, h);
 
-  // Fascia header band
-  g.fillStyle = '#252e35';
-  g.fillRect(0, 0, w, 46);
-  // Subtle awning stripes along top of vitrines
-  for (let x = 22; x < w - 22; x += 24) {
-    g.fillStyle = ((x / 24) | 0) % 2 ? '#8e3b30' : '#dfd6c7';
-    g.fillRect(x, 44, 24, 18);
+  const rand=seeded(1117);
+  const palettes=['#23534b','#792d31','#273447','#926035'];
+  for(let row=0;row<4;row++){
+    const color=palettes[row];
+    for(const ctx of [g,eg,rg]){ctx.save();ctx.translate(0,row*256);}
+    const rect=(x:number,y:number,b:number,d:number,fill:string)=>{g.fillStyle=fill;g.fillRect(x,y,b,d)};
+    rect(0,0,w,256,'#383632');
+    eg.fillStyle='#000';eg.fillRect(0,0,w,256);
+    rg.fillStyle='#ccc';rg.fillRect(0,0,w,256);
+    rect(0,0,w,52,color);rect(0,48,w,3,'#e2bd86');
+    for(let x=0;x<w;x+=16)rect(x,0,2,46,'#10192320');
+    if(row===1)for(let x=0;x<w;x+=20)rect(x,38,20,20,x%40?color:'#f6e8cc');
+    for(const [x,b] of [[14,182],[205,102],[316,182]]){
+      const door=b===102;
+      const glass=g.createLinearGradient(0,60,0,235);
+      glass.addColorStop(0,'#182431');glass.addColorStop(.54,row===2?'#869ca2':'#bd8653');glass.addColorStop(1,'#261e20');
+      g.fillStyle=glass;g.fillRect(x,60,b,door?190:169);
+      rg.fillStyle='#333';rg.fillRect(x,60,b,169);
+      for(let u=x+24;u<x+b;u+=65){
+        rect(u,60,2,24,'#1d252b');rect(u-10,83,22,5,'#fff1bc');
+        eg.fillStyle='#ffe2a3';eg.fillRect(u-10,83,22,5);
+      }
+      if(door){
+        rect(x,99,b,5,'#202c30');rect(x+9,145,4,39,'#e7d8bc');rect(x+6,218,b-12,6,color);
+      }else if(row===0||row===3){
+        for(let y=136;y<220;y+=36){
+          for(let u=x+6;u<x+b-12;u+=11){
+            const tall=10+rand()*19;
+            rect(u,y-tall,8,tall,['#dbc19c','#81413a','#3f525b','#a07642','#493a2c'][Math.floor(rand()*5)]);
+            rect(u,y-9,8,4,'#ffecba90');
+          }
+          rect(x,y,b,6,'#332727');rect(x,y,b,1,'#e4bf92');
+        }
+      }else if(row===1){
+        for(let u=x+17;u<x+b-14;u+=60){
+          rect(u,162,6,61,'#302326');rect(u-14,159,35,6,'#612e25');rect(u-13,137,24,19,'#813528');rect(u-12,166,3,55,'#403333');
+        }
+        rect(x,179,b,8,'#382b22');
+      }else{
+        for(let u=x+31;u<x+b;u+=60){
+          g.fillStyle='#ecd3ae';g.beginPath();g.arc(u,123,9,0,Math.PI*2);g.fill();
+          rect(u-7,170,4,48,'#28212d');rect(u+4,170,4,48,'#27222d');
+          rect(u-16,135,32,49,u%3?color:'#ac5c41');rect(u-20,138,40,9,'#434551');
+        }
+      }
+      g.fillStyle='#bbddfa24';g.beginPath();g.moveTo(x,60);g.lineTo(x+b*.72,60);g.lineTo(x,210);g.fill();
+      if(!door)rect(x+b*.56,60,4,170,'#242124');
+      rect(x,60,b,4,'#100e0e');
+    }
+    for(const x of [0,198,309,499])rect(x,56,7,190,'#ffffff26');
+    for(const ctx of [g,eg,rg])ctx.restore();
   }
-  g.fillStyle = 'rgba(10,14,18,0.4)';
-  g.fillRect(18, 62, w - 36, 10);
-
-  // Two large vitrine windows + recessed shop door
-  const panes = [
-    [26, 66, 180, 166],
-    [224, 66, 84, 186], // entrance door
-    [326, 66, 160, 166],
-  ];
-  for (const [x, y, pw, ph] of panes) {
-    g.fillStyle = '#1b232a';
-    g.fillRect(x - 4, y - 4, pw + 8, ph + 8);
-    const grad = g.createLinearGradient(x, y, x, y + ph);
-    grad.addColorStop(0, '#5a4a3a');
-    grad.addColorStop(0.55, '#d5a86b');
-    grad.addColorStop(1, '#4c3e32');
-    g.fillStyle = grad;
-    g.fillRect(x, y, pw, ph);
-
-    const egrad = eg.createLinearGradient(x, y, x, y + ph);
-    egrad.addColorStop(0, '#5a3e1c');
-    egrad.addColorStop(0.6, '#c6924a');
-    egrad.addColorStop(1, '#463015');
-    eg.fillStyle = egrad;
-    eg.fillRect(x, y, pw, ph);
-
-    rg.fillStyle = '#141414';
-    rg.fillRect(x, y, pw, ph);
-  }
-  // Stone plinth at very bottom
-  g.fillStyle = '#5c6266';
-  g.fillRect(0, h - 22, w, 22);
-  eg.fillStyle = '#000000';
-  eg.fillRect(0, h - 22, w, 22);
-
   return {
     shopfrontMap: finishTexture(c, 1, 1, true, anisotropy),
     shopfrontEmissive: finishTexture(ec, 1, 1, true, anisotropy),

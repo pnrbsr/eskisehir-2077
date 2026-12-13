@@ -3,14 +3,14 @@ import type {State} from './City';
 import {formatTime} from './Activities';
 import './Activities.css';
 
-type Props={state:State;onClose:()=>void;onRace:(long:boolean)=>boolean;onCancel:()=>void};
-export function ActivitiesPanel({state,onClose,onRace,onCancel}:Props){const [error,setError]=useState('');
+type Props={onCall:()=>void;state:State;onClose:()=>void;onRace:(long:boolean)=>boolean;onCancel:()=>void};
+export function ActivitiesPanel({onCall,state,onClose,onRace,onCancel}:Props){const [error,setError]=useState('');
 useEffect(()=>{const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();onClose();}};window.addEventListener('keydown',close,true);return()=>window.removeEventListener('keydown',close,true);},[onClose]);
 const start=(fn:()=>boolean)=>{if(!state.driving){setError('Bu etkinlik araçla oynanır. Sarı araca yaklaş ve E ile bin.');return;}if(fn())onClose();else setError('Bu konumda güvenli bir parkur veya başlangıç bulunamadı. Ana caddeye geçip tekrar dene.');};
 return <div className="overlay activities-overlay"><section className="activities-panel" role="dialog" aria-modal="true" aria-label="Yarış etkinlikleri"><button className="panel-close" aria-label="Etkinlikleri kapat" onClick={onClose}>×</button><div className="panel-eyebrow">ESKİŞEHİR / KIŞ OYUNLARI</div><h2>Şehri biraz hızlandır.</h2><p className="activities-intro">Gerçek sokaklarda sprint at. Kontrol noktalarını sırayla geç, temiz sürüşle yerel rekorunu geliştir.</p><div className="activity-options">
 <article><span className="activity-number">01 / SPRINT</span><div className="activity-symbol">⚑</div><h3>Kent Sprinti</h3><p>Yaklaşık 650 metrelik sokak rotası. Sarı kapıları sırayla geç; çarpışma başına +2 saniye ceza.</p><small>3 saniye geri sayım · yerel süre rekoru</small><button onClick={()=>start(()=>onRace(false))}>SPRINTİ BAŞLAT ↗</button></article>
 <article><span className="activity-number">02 / UZUN ROTA</span><div className="activity-symbol">↗</div><h3>Biraz daha ileri.</h3><p>Yaklaşık 1,5 kilometrelik bağlı yol parkuru. Trafiği ve dar dönüşleri hesaba kat.</p><small>Kontrol noktaları · süre + hasar skoru</small><button onClick={()=>start(()=>onRace(true))}>UZUN ROTAYI BAŞLAT ↗</button></article>
-</div>{error&&<p className="activity-error" role="status">{error}</p>}<div className="activity-panel-footer"><span><b>{state.driving?'ARAÇ HAZIR':'ÖNCE SARI ARACA BİN'}</b> · Menüler açıkken süre durur. R/T konum sıfırlama denemeyi iptal eder.</span>{state.activity?.race&&<button onClick={()=>{onCancel();onClose()}}>SERBEST DOLAŞIMA DÖN</button>}</div></section></div>;
+</div>{error&&<p className="activity-error" role="status">{error}</p>}<div className="activity-panel-footer">{!state.driving&&!state.onTram&&<button onClick={onCall}>{state.calledCar?'ARACA GEÇ':'ARACI ÇAĞIR'}</button>}<span><b>{state.driving?'ARAÇ HAZIR':'ÖNCE SARI ARACA BİN'}</b> · Menüler açıkken süre durur. R/T konum sıfırlama denemeyi iptal eder.</span>{state.activity?.race&&<button onClick={()=>{onCancel();onClose()}}>SERBEST DOLAŞIMA DÖN</button>}</div></section></div>;
 }
 
 export function ActivitiesHUD({state,onOpen,onCancel}:{state:State;onOpen:()=>void;onCancel:()=>void}){const race=state.activity?.race;if(!race)return null;

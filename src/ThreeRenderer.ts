@@ -406,7 +406,7 @@ export class ThreeRenderer {
   lastQuality = -1;
   staticCells:StaticCell[]=[];
   cullX=Infinity;cullZ=Infinity;cullAt=0;
-  frameAt=0;frameMs=20;resolutionScale=1;autoAt=0;
+  viewportWidth=0;viewportHeight=0;viewportRatio=0;frameAt=0;frameMs=20;resolutionScale=1;autoAt=0;
   performanceStats={fps:0,drawCalls:0,triangles:0,pixelRatio:1};
 
   constructor(canvas: HTMLCanvasElement, mapData: MapData, labels: string[], missionCoords: P[]) {
@@ -864,7 +864,7 @@ export class ThreeRenderer {
         sidewalkB,
         road.points,
         road.width + (pedestrian ? 0.6 : 2.8),
-        baseY + (pedestrian ? 0.0 : 0.05),
+        baseY - 0.012,
         2,
         5,
         !pedestrian,
@@ -1017,6 +1017,7 @@ export class ThreeRenderer {
 
     const facadeBuilders = this.textures.facades.map(() => new GeoBuilder(true));
     const shopfrontB = new GeoBuilder();
+    const canopies = new GeoBuilder(true);
     const pitchedRoofB = new GeoBuilder();
     const flatRoofB = new GeoBuilder();
     const balconySlabs: THREE.Matrix4[] = [];
@@ -1065,17 +1066,31 @@ export class ThreeRenderer {
 
         // Commercial ground-floor shopfront band
         if (hasShopGround) {
-          const su = Math.max(0.5, Math.round(len / 6.0));
+          const su = Math.max(1, Math.round(len / 6.0));
+          const row = Math.abs(building.id * 17 + i * 3) % 4;
+          const bottom = (row+.007)/4, top = (row+.993)/4;
+          // Batch snow-capped projecting awnings with their contrasting valances.
+          if (len>4 && len<42 && distCenter<310 && row!==1) {
+            const cloth:V3=row===0?[.28,.11,.035]:row===2?[.36,.035,.025]:[.025,.14,.12];
+            const edge=(t:number,y:number,depth:number):V3=>[a[0]+dx*t+nx*depth,y,a[1]+dz*t+nz*depth];
+            for(let k=0;k<su;k++){
+              const l=len*k/su+.22,r=len*(k+1)/su-.22;
+              const lip=row===2?.94:.56;
+              const left=edge(l,2.66,lip),right=edge(r,2.66,lip);
+              canopies.quad(edge(l,3.04,0),edge(r,3.04,0),right,left,[nx*.4,.91,nz*.4],[0,0],[1,0],[1,1],[0,1],[.76,.83,.9]);
+              canopies.quad(right,left,edge(l,2.48,lip),edge(r,2.48,lip),[nx,0,nz],[0,0],[1,0],[1,1],[0,1],cloth);
+            }
+          }
           shopfrontB.quad(
             [p[0], 0, p[1]],
             [a[0], 0, a[1]],
             [a[0], 3.1, a[1]],
             [p[0], 3.1, p[1]],
             [nx, 0, nz],
-            [0, 0],
-            [su, 0],
-            [su, 1],
-            [0, 1],
+            [0, bottom],
+            [su, bottom],
+            [su, top],
+            [0, top],
           );
         }
 
@@ -1180,7 +1195,7 @@ export class ThreeRenderer {
       roughnessMap: this.textures.shopfrontRoughness,
       emissive: new THREE.Color(0xffdfa6),
       emissiveMap: this.textures.shopfrontEmissive,
-      emissiveIntensity: 0.82,
+      emissiveIntensity: 0.34,
       roughness: 1.0,
       metalness: 0.12,
     });
@@ -1201,6 +1216,9 @@ export class ThreeRenderer {
     this.disposables.push(shopMat, pitchedRoofMat, flatRoofMat, concreteMat, railGlassMat, chimneyMat);
 
     this.addMesh(shopfrontB.toGeometry(), shopMat, true, true);
+    const canopyMaterial=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+    this.disposables.push(canopyMaterial);
+    this.addMesh(canopies.toGeometry(),canopyMaterial,true,true);
     this.addMesh(pitchedRoofB.toGeometry(), pitchedRoofMat, true, true);
     this.addMesh(flatRoofB.toGeometry(), flatRoofMat, false, true);
     this.addInstancedBoxes(balconySlabs, concreteMat, true);
@@ -2190,7 +2208,7 @@ export class ThreeRenderer {
       polygonOffsetFactor: -1,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = 0.03;
+    mesh.position.y = 0.105;
     this.disposables.push(geo, mat);
     return mesh;
   }
@@ -2686,9 +2704,9 @@ export class ThreeRenderer {
     const dpr = ([.65,.9,Math.min(1.25,window.devicePixelRatio||1)][state.quality]||.9)*this.resolutionScale;
     const w = Math.max(1, canvas.clientWidth || 1280);
     const h = Math.max(1, canvas.clientHeight || 720);
-    if (this.renderer.getPixelRatio() !== dpr) this.renderer.setPixelRatio(dpr);
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      this.renderer.setSize(w, h, false);
+    if (w!==this.viewportWidth || h!==this.viewportHeight || dpr!==this.viewportRatio) {
+      this.viewportWidth=w;this.viewportHeight=h;this.viewportRatio=dpr;
+      this.renderer.setDrawingBufferSize(w,h,dpr);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
     }
@@ -2782,7 +2800,7 @@ export class ThreeRenderer {
       this.woman.rightLeg.rotation.x = -swing;
       this.woman.leftArm.rotation.x = -swing * 0.7;
       this.woman.rightArm.rotation.x = swing * 0.7;
-      this.woman.shadow.position.y = Math.max(-state.playerY + 0.03, -2.5);
+      this.woman.shadow.position.y = Math.max(-state.playerY + .105, -2.5);
     }
 
     // Update cat companion
