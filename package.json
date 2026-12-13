@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "download:map": "node --use-env-proxy scripts/download-map.mjs",
-    "check:game": "node scripts/check-game.cjs"
+    "check:game": "node scripts/check-game.cjs",
+    "check:performance": "node scripts/check-performance.cjs"
   },
   "dependencies": {
     "@types/three": "^0.187.0",

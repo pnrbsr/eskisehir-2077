@@ -46,3 +46,31 @@
 .tram-hud-stop button kbd{padding:2px 5px;background:rgba(255,255,255,0.2);border-color:rgba(255,255,255,0.45);color:#fff}
 .tram-hud>small{display:block;padding:0 14px 9px;font:9px monospace;color:#9bb7c7;letter-spacing:.4px}
 @media(max-width:650px){.tram-hud{bottom:140px;min-width:260px}.tram-hud-stop{flex-direction:column;align-items:stretch;gap:8px}}
+
+/* Cinematic 9:16 Instagram Reels capture mode (?reels=1) */
+.reels-mode .game-title,
+.reels-mode .top-right,
+.reels-mode .mission-card,
+.reels-mode .player-mode,
+.reels-mode .controls,
+.reels-mode .mobile-controls,
+.reels-mode .explore-launch,
+.reels-mode .guide-launch,
+.reels-mode .activities-launch,
+.reels-mode .crosshair,
+.reels-mode .welcome,
+.reels-mode .notice,
+.reels-mode .interaction,
+.reels-mode .interact-mission,
+.reels-mode .nearby-place,
+.reels-mode .attribution,
+.reels-mode .tram-hud,
+.reels-mode .speedometer,
+.reels-mode .activities-hud{display:none!important}
+.reels-mode .world-label{padding:4px 8px;gap:5px;border-radius:7px;max-width:210px}
+.reels-mode .world-label strong{font-size:11px}
+.reels-mode .world-label .wl-badge{font-size:7px}
+.reels-mode .world-label small{display:none}
+.reels-banner{position:absolute;top:74px;left:50%;transform:translateX(-50%);z-index:12;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 18px;border-radius:999px;background:rgba(15,32,46,0.78);border:1px solid rgba(255,255,255,0.28);backdrop-filter:blur(8px);box-shadow:0 8px 28px rgba(8,20,32,0.34);text-align:center;max-width:86%;animation:appear .45s ease-out}
+.reels-banner strong{font:800 13px/1.2 "Segoe UI",Arial,sans-serif;letter-spacing:.6px;color:#fff;white-space:nowrap}
+.reels-banner span{font:700 9px/1.2 monospace;letter-spacing:1.6px;text-transform:uppercase;color:#f5c56b}
