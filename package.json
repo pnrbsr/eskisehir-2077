@@ -9,11 +9,14 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "download:map": "node --use-env-proxy scripts/download-map.mjs",
+    "download:province": "node --use-env-proxy scripts/download-province.mjs",
+    "import:province": "node scripts/import-province.mjs --write",
     "check:game": "node scripts/check-game.cjs",
     "check:performance": "node scripts/check-performance.cjs"
   },
   "dependencies": {
     "@types/three": "^0.187.0",
+    "3d-tiles-renderer": "^0.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "three": "^0.187.0"
@@ -24,6 +27,6 @@
     "@types/react-dom": "19.1.7",
     "@vitejs/plugin-react": "5.2.0",
     "typescript": "5.8.3",
-    "vite": "7.3.6"
+    "vite": "^7.3.8"
   }
 }

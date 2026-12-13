@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { buildingOutline, distance, length, nearPath, sample, segmentDistance } from './MapData';
+import { buildingOutline, distance, length, sample, segmentDistance } from './MapData';
 import type { MapData, P, POI } from './MapData';
+import {sharedSpatial} from './Spatial';
 
 export interface SignMount {
   poi: POI;
@@ -195,14 +196,12 @@ export function createTramStopTexture(name: string): THREE.CanvasTexture {
 export function computeShopMounts(data: MapData): SignMount[] {
   const mounts: SignMount[] = [];
   const usedSlots = new Set<string>();
-  const roads = data.roads.filter(r => length(r.points) > 10);
+  const index=sharedSpatial(data);
 
   const nearestRoadDist = (p: P) => {
     let best = 40;
-    for (const r of roads) {
-      const a = r.points[0];
-      if (Math.abs(a[0] - p[0]) > 140 && Math.abs(a[1] - p[1]) > 140) continue;
-      const d = nearPath(p, r.points);
+    for (const s of index.roads.query(p[0],p[1],40)) {
+      const d = segmentDistance(p,s.a,s.b);
       if (d < best) best = d;
     }
     return best;
@@ -210,18 +209,20 @@ export function computeShopMounts(data: MapData): SignMount[] {
 
   for (const poi of data.pois) {
     if (!poi.name || poi.name.length < 2) continue;
+    if([6723756864,4937090319,207891035].includes(poi.id))continue;
+    if(poi.id===-260006){
+      mounts.push({poi,x:poi.x,y:2.2,z:poi.z,yaw:0.51,width:3.2,height:0.85,freestanding:true});
+      continue;
+    }
+    if(poi.tags?.wikidata==='Q6070729'){
+      // Street-facing centre of the main station frontage on İstasyon Caddesi.
+      mounts.push({poi,x:-964.32,z:-352.67,y:5.8,yaw:0.221,width:13,height:2.1,freestanding:false});
+      continue;
+    }
     let bestScore = Infinity;
     let chosen: { a: P; b: P; height: number } | null = null;
 
-    for (const building of data.buildings) {
-      if (
-        poi.x < building.bounds[0] - 18 ||
-        poi.x > building.bounds[2] + 18 ||
-        poi.z < building.bounds[1] - 18 ||
-        poi.z > building.bounds[3] + 18
-      ) {
-        continue;
-      }
+    for (const building of index.buildings.query(poi.x,poi.z,18)) {
       const outline = buildingOutline(building.points);
       for (let i = 1; i < outline.length; i++) {
         const a = outline[i - 1];
@@ -270,7 +271,7 @@ export function computeShopMounts(data: MapData): SignMount[] {
         height: 0.92,
         freestanding: false,
       });
-    } else if (poi.type === 'park' || poi.type === 'attraction' || poi.type === 'museum') {
+    } else if (['park','attraction','museum','cafe','restaurant','coffee_shop'].includes(poi.type)) {
       // Freestanding park/landmark totem sign
       mounts.push({
         poi,

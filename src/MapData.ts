@@ -4,8 +4,9 @@ export type Path={id:number;points:P[];name:string;type:string;width:number;brid
 export type Building={id:number;points:P[];height:number;levels:number;tags:Tags;bounds:number[]};
 export type POI={id:number;x:number;z:number;name:string;type:string;tags?:Tags};
 export type PlaceLabel={id:number;x:number;z:number;name:string;type:string};
-export type MapData={roads:Path[];trams:Path[];rivers:Path[];waters:P[][];parks?:P[][];woods?:P[][];pitches?:{points:P[];type:string}[];trees?:P[];benches?:P[];fountains?:P[];stops?:PlaceLabel[];places?:PlaceLabel[];buildings:Building[];pois:POI[];bounds:number[];downloaded:string;source:string};
+export type MapData={roads:Path[];trams:Path[];rivers:Path[];waters:P[][];parks?:P[][];woods?:P[][];pitches?:{points:P[];type:string}[];trees?:P[];benches?:P[];fountains?:P[];stops?:PlaceLabel[];places?:PlaceLabel[];buildings:Building[];pois:POI[];bounds:number[];downloaded:string;source:string;imported?:boolean};
 type Element={type:string;id:number;lat?:number;lon?:number;tags?:Tags;geometry?:{lat:number;lon:number}[];members?:{role:string;geometry?:{lat:number;lon:number}[]}[]};
+function buildingRings(el:Element,points:P[]){if(points.length>2)return [points];if(el.type!=='relation')return [];const parts=(el.members||[]).filter(m=>m.role==='outer'&&m.geometry?.length).map(m=>m.geometry!.map(p=>project(p.lat,p.lon)));return joinLines(parts).filter(ring=>ring.length>3&&distance(ring[0],ring[ring.length-1])<3);}
 export const origin={lat:39.7762,lon:30.5191};
 export const bbox=[39.758,30.464,39.784,30.532];
 export const landmarks=[
@@ -13,11 +14,30 @@ export const landmarks=[
   {id:'kanlikavak',name:'Sümer · Kanlıkavak Parkı',lat:39.7693,lon:30.4958},
   {id:'sumer',name:'Sümer Mahallesi',lat:39.7635,lon:30.4916},
   {id:'sazova',name:'Sazova · Masal Şatosu',lat:39.7654,lon:30.4710},
+  {id:'gar',name:'TCDD · Eskişehir Garı (YHT)',lat:39.7793015,lon:30.507932},
+  {id:'ulus',name:'Ulus Anıtı',lat:39.7806108,lon:30.5113662},
+  {id:'ali-ismail',name:'Ali İsmail Korkmaz Anıtı',lat:39.7818821,lon:30.509453},
+  {id:'espark',name:'Espark AVM',lat:39.7821019,lon:30.5108597},
 ] as const;
 export function project(lat:number,lon:number):P{return [(lon-origin.lon)*111320*Math.cos(origin.lat*Math.PI/180),(origin.lat-lat)*111320]}
 export function geographic(x:number,z:number){return {lat:origin.lat-z/111320,lon:origin.lon+x/(111320*Math.cos(origin.lat*Math.PI/180))}}
 export function distance(a:P,b:P){return Math.hypot(a[0]-b[0],a[1]-b[1])}
 export function buildingOutline(poly:P[]){const ring=poly.filter((p,i)=>i===0||distance(p,poly[i-1])>.01).slice();if(ring.length>2&&distance(ring[0],ring[ring.length-1])<.01)ring.pop();let area=0;for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];area+=a[0]*b[1]-b[0]*a[1];}if(area<0)ring.reverse();if(ring.length)ring.push(ring[0]);return ring;}
+function footprintArea(points:P[]){let twice=0;for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];twice+=a[0]*b[1]-b[0]*a[1];}return Math.abs(twice)*.5;}
+function buildingProfile(tags:Tags,points:P[]){
+  const type=(tags.building||'yes').toLowerCase(),area=footprintArea(points),heightTag=parseFloat(tags.height||tags['building:height']||''),levelTag=parseFloat(tags['building:levels']||'');
+  if(Number.isFinite(heightTag)&&heightTag>0)return {height:Math.min(200,Math.max(2,heightTag)),levels:Math.max(1,Math.min(50,Math.round(heightTag/3.1)))};
+  if(Number.isFinite(levelTag)&&levelTag>0){const levels=Math.min(50,levelTag);return {height:Math.min(160,Math.max(3,levels*3.1)),levels};}
+  let levels:number;
+  if(['roof','shed','garage','carport','hut','kiosk','service','transformer_tower'].includes(type))levels=1;
+  else if(['house','detached','semidetached_house','bungalow','cabin','terrace'].includes(type))levels=area>115?2:1;
+  else if(['industrial','warehouse','factory','barn','greenhouse','farm_auxiliary'].includes(type))levels=area>650?2:1;
+  else if(['apartments','residential','office','commercial','hotel','retail'].includes(type))levels=area>260?5:area>120?4:3;
+  else if(['school','hospital','university','college','public','train_station','mosque','church'].includes(type))levels=area>850?4:area>300?3:2;
+  else levels=area<48?1:area<125?2:area<300?3:area<800?4:area<1800?3:2;
+  return {height:levels*3.1,levels};
+}
+function roadWidth(tags:Tags,type:string){const explicit=parseFloat(tags.width||tags['est_width']||'');if(Number.isFinite(explicit)&&explicit>0)return Math.max(1,Math.min(45,explicit));const defaults:Record<string,number>={motorway:21,motorway_link:9,trunk:13,trunk_link:8,primary:10.5,primary_link:7,secondary:8.5,secondary_link:6.5,tertiary:7.2,tertiary_link:6,unclassified:5.8,residential:6,living_street:4.5,service:4,road:5.5,pedestrian:6,footway:1.8,path:1.6,steps:1.5,cycleway:2.2};const fallback=defaults[type]||5.5,lanes=parseFloat(tags.lanes||'');if(Number.isFinite(lanes)&&lanes>0&&!['footway','path','steps','cycleway','pedestrian'].includes(type))return Math.min(36,Math.max(fallback,lanes*3.05+(lanes>2?1.2:.6)));return fallback;}
 export function segmentDistance(p:P,a:P,b:P){const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dz)/(dx*dx+dz*dz||1)));return distance(p,[a[0]+t*dx,a[1]+t*dz])}
 export function inside(p:P,poly:P[]){let result=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])result=!result;}return result}
 export function nearPath(p:P,points:P[]){let best=Infinity;for(let i=1;i<points.length;i++)best=Math.min(best,segmentDistance(p,points[i-1],points[i]));return best}
@@ -33,7 +53,7 @@ for(const el of raw.elements){const t=el.tags||{},points=(el.geometry||[]).filte
 if(el.type==='relation'&&(t.natural==='water'||t.waterway==='riverbank')){const pieces=(el.members||[]).filter(m=>m.role==='outer'&&m.geometry).map(m=>m.geometry!.map(p=>project(p.lat,p.lon)));for(const ring of joinLines(pieces))if(ring.length>3&&distance(ring[0],ring[ring.length-1])<3)waters.push(ring);}
 if(el.type==='relation'&&(t.natural==='wood'||t.landuse==='forest')){const pieces=(el.members||[]).filter(m=>m.role==='outer'&&m.geometry).map(m=>m.geometry!.map(p=>project(p.lat,p.lon)));for(const ring of joinLines(pieces))if(ring.length>3&&distance(ring[0],ring[ring.length-1])<5){woods.push(ring);parks.push(ring);}}
 else if(el.type==='relation'&&(t.leisure==='park'||t.leisure==='garden'||['grass','meadow','recreation_ground'].includes(t.landuse))){const pieces=(el.members||[]).filter(m=>m.role==='outer'&&m.geometry).map(m=>m.geometry!.map(p=>project(p.lat,p.lon)));for(const ring of joinLines(pieces))if(ring.length>3&&distance(ring[0],ring[ring.length-1])<5)parks.push(ring);}
-if(points.length>2&&t.building&&t.building!=='no'){const levels=Math.min(25,Math.max(1,Number(t['building:levels'])||3));const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);buildings.push({id:el.id,points,height:Math.min(85,Math.max(3,parseFloat(t.height)||levels*3.1)),levels,tags:t,bounds:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]});}
+if(t.building&&t.building!=='no'){for(const [ri,ring] of buildingRings(el,points).entries()){const profile=buildingProfile(t,ring),xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]);buildings.push({id:el.type==='relation'?-el.id*100-ri:el.id,points:ring,...profile,tags:t,bounds:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]});}}
 if(points.length>2&&(t.natural==='wood'||t.natural==='scrub'||t.landuse==='forest'||t.landuse==='orchard')){woods.push(points);parks.push(points);}
 else if(points.length>2&&(t.leisure==='park'||t.leisure==='garden'||['grass','meadow','village_green','recreation_ground'].includes(t.landuse)||t.natural==='grassland'))parks.push(points);
 if(points.length>2&&['playground','pitch','fitness_station','track','dog_park'].includes(t.leisure))pitches.push({points,type:t.leisure});
@@ -43,14 +63,14 @@ if((t.amenity==='bench'||t.leisure==='picnic_table')&&el.lat!==undefined&&el.lon
 if(t.amenity==='fountain'&&el.lat!==undefined&&el.lon!==undefined)fountains.push(project(el.lat,el.lon));
 if(t.name&&(t.railway==='tram_stop'||t.public_transport==='station')){const p=centroid(el,points);if(p)stops.push({id:el.id,x:p[0],z:p[1],name:t['name:tr']||t.name,type:'tram_stop'});}
 if(t.name&&t.place&&['suburb','neighbourhood','quarter','square','locality'].includes(t.place)){const p=centroid(el,points);if(p)places.push({id:el.id,x:p[0],z:p[1],name:t['name:tr']||t.name,type:t.place});}
-if(points.length>1){const type=t.highway||t.railway||t.waterway||'';const width=parseFloat(t.width)||({primary:15,secondary:12,tertiary:10,residential:7,living_street:5,service:4,pedestrian:7,footway:2.5,path:2,steps:2,cycleway:2.5} as Record<string,number>)[type]||6;const path={id:el.id,points,name:t.name||'',type,width,bridge:!!t.bridge&&t.bridge!=='no',tags:t};if(t.highway&&!['construction','proposed'].includes(t.highway))roads.push(path);if(t.railway==='tram')trams.push(path);if(['river','stream','canal'].includes(t.waterway))rivers.push({...path,width:parseFloat(t.width)||14});if(t.natural==='water'||t.waterway==='riverbank')waters.push(points);}
+if(points.length>1){const type=t.highway||t.railway||t.waterway||'';const width=roadWidth(t,type);const path={id:el.id,points,name:t.name||'',type,width,bridge:!!t.bridge&&t.bridge!=='no',tags:t};if(t.highway&&!['construction','proposed'].includes(t.highway))roads.push(path);if(t.railway==='tram')trams.push(path);if(['river','stream','canal'].includes(t.waterway))rivers.push({...path,width:parseFloat(t.width)||14});if(t.natural==='water'||t.waterway==='riverbank')waters.push(points);}
 if(t.name&&(t.shop||t.amenity||t.tourism||['park','garden','playground','sports_centre','pitch','fitness_station','picnic_site','marina'].includes(t.leisure)||(t.building&&t.building!=='yes'&&t.building!=='apartments'&&t.building!=='residential'))&&!poiIds.has(el.id)){const p=centroid(el,points);if(p){poiIds.add(el.id);pois.push({id:el.id,x:p[0],z:p[1],name:t['name:tr']||t.name,type:t.shop||t.amenity||t.tourism||t.leisure||t.building,tags:t});}}
 }
 if(roads.length<5||buildings.length<10)throw Error('İndirilen harita eksik: yol ve bina verileri bulunamadı.');
 const a=project(bbox[0],bbox[1]),b=project(bbox[2],bbox[3]);
 return {roads,trams,rivers,waters,parks,woods,pitches,trees,benches,fountains,stops,places,buildings,pois,bounds:[a[0],b[1],b[0],a[1]],downloaded:new Date().toISOString(),source:'© OpenStreetMap contributors · ODbL'};
 }
-export const mapQuery='[out:json][timeout:60];(way["highway"]('+bbox.join(',')+');way["building"]('+bbox.join(',')+');way["railway"="tram"]('+bbox.join(',')+');node["railway"="tram_stop"]('+bbox.join(',')+');node["place"]["name"]('+bbox.join(',')+');way["waterway"]('+bbox.join(',')+');way["natural"="water"]('+bbox.join(',')+');relation["natural"="water"]('+bbox.join(',')+');way["leisure"~"park|garden|playground|pitch|fitness_station|track|dog_park"]('+bbox.join(',')+');relation["leisure"~"park|garden"]('+bbox.join(',')+');nwr["leisure"]["name"]('+bbox.join(',')+');way["landuse"~"grass|forest|meadow|recreation_ground|orchard|village_green"]('+bbox.join(',')+');relation["landuse"~"forest|meadow|grass"]('+bbox.join(',')+');way["natural"~"wood|scrub|grassland|tree_row"]('+bbox.join(',')+');relation["natural"="wood"]('+bbox.join(',')+');node["natural"="tree"]('+bbox.join(',')+');node["amenity"~"bench|fountain"]('+bbox.join(',')+');node["leisure"="picnic_table"]('+bbox.join(',')+');nwr["shop"]["name"]('+bbox.join(',')+');nwr["amenity"]["name"]('+bbox.join(',')+');nwr["tourism"]["name"]('+bbox.join(',')+'););out geom;';
+export const mapQuery='[out:json][timeout:60];(way["highway"]('+bbox.join(',')+');way["building"]('+bbox.join(',')+');relation["building"]('+bbox.join(',')+');way["railway"="tram"]('+bbox.join(',')+');node["railway"="tram_stop"]('+bbox.join(',')+');node["place"]["name"]('+bbox.join(',')+');way["waterway"]('+bbox.join(',')+');way["natural"="water"]('+bbox.join(',')+');relation["natural"="water"]('+bbox.join(',')+');way["leisure"~"park|garden|playground|pitch|fitness_station|track|dog_park"]('+bbox.join(',')+');relation["leisure"~"park|garden"]('+bbox.join(',')+');nwr["leisure"]["name"]('+bbox.join(',')+');way["landuse"~"grass|forest|meadow|recreation_ground|orchard|village_green"]('+bbox.join(',')+');relation["landuse"~"forest|meadow|grass"]('+bbox.join(',')+');way["natural"~"wood|scrub|grassland|tree_row"]('+bbox.join(',')+');relation["natural"="wood"]('+bbox.join(',')+');node["natural"="tree"]('+bbox.join(',')+');node["amenity"~"bench|fountain"]('+bbox.join(',')+');node["leisure"="picnic_table"]('+bbox.join(',')+');nwr["shop"]["name"]('+bbox.join(',')+');nwr["amenity"]["name"]('+bbox.join(',')+');nwr["tourism"]["name"]('+bbox.join(',')+'););out geom;';
 
 export function validateMap(value:unknown):MapData{
 const data=value as MapData;
@@ -65,13 +85,33 @@ if(!Array.isArray(data.waters)||!data.waters.every(p=>points(p,3))||!Array.isArr
 if(data.parks!==undefined&&(!Array.isArray(data.parks)||!data.parks.every(p=>points(p,3))))throw Error('Haritadaki park verisi bozuk.');
 if(data.trees!==undefined&&(!Array.isArray(data.trees)||!data.trees.every(point)))throw Error('Haritadaki ağaç verisi bozuk.');
 if(!Number.isFinite(Date.parse(data.downloaded)))throw Error('Haritanın kayıt tarihi geçerli değil.');
-return data;
+const buildings=data.buildings.map(building=>({...building,...buildingProfile(building.tags||{},building.points)}));
+const roads=data.roads.map(road=>({...road,width:roadWidth(road.tags||{},road.type)}));
+const waters=[...new Map(data.waters.map(ring=>[JSON.stringify(ring),ring])).values()];
+const pois=data.pois.map(p=>p.tags?.wikidata==='Q6070729'
+  ? {...p,name:'TCDD Eskişehir Garı · YHT İstasyonu',x:-955.48,z:-345.26}
+  : p.id===207891035 && p.type==='mall' ? {...p,x:-708,z:-662} : p);
+const [ux,uz]=project(39.7806108,30.5113662);
+const [ax,az]=project(39.7818821,30.509453);
+if(data.buildings.some(b=>b.id===207891035)&&!pois.some(p=>p.id===4937090319)){
+  pois.push({id:4937090319,x:ax,z:az,name:'Ali İsmail Korkmaz Anıtı',type:'attraction',tags:{historic:'memorial'}});
+}
+if(data.stops?.some(s=>s.name.startsWith('Ulus Anıtı'))&&!pois.some(p=>p.id===6723756864)){
+  pois.push({id:6723756864,x:ux,z:uz,name:'Ulus Anıtı',type:'attraction',tags:{historic:'memorial',memorial:'statue',wikidata:'Q65220056'}});
+}
+// The street is mapped, but the archive has no door coordinates for No. 6.
+if(roads.some(r=>r.name==='Erenkuş Sokak')&&!pois.some(p=>p.name==='Kare Kahve'&&Math.hypot(p.x+1850,p.z-840)<160)){
+  pois.push({id:-260006,x:-1859,z:840,name:'Kare Kahve',type:'cafe',tags:{amenity:'cafe','addr:street':'Erenkuş Sokak','addr:housenumber':'6','addr:neighbourhood':'Kırmızıtoprak','addr:postcode':'26020','addr:district':'Odunpazarı',fixme:'Yaklaşık konum'}});
+}
+return {...data,buildings,roads,waters,pois};
 }
 async function database(){return new Promise<IDBDatabase>((resolve,reject)=>{let done=false;const r=indexedDB.open('eskisehir-city-map',1);const timeout=setTimeout(()=>{done=true;reject(Error('Harita önbelleği yanıt vermedi.'))},2500);r.onupgradeneeded=()=>r.result.createObjectStore('maps');r.onsuccess=()=>{clearTimeout(timeout);if(done)r.result.close();else resolve(r.result)};r.onerror=()=>{clearTimeout(timeout);reject(r.error)};r.onblocked=()=>{clearTimeout(timeout);done=true;reject(Error('Harita önbelleği başka sekmede açık.'))}})}
 async function cached(keys=['center-v6']){try{const db=await database();return await new Promise<MapData|null>(resolve=>{const tx=db.transaction('maps','readonly'),store=tx.objectStore('maps');const next=(i:number)=>{if(i>=keys.length){resolve(null);return;}const r=store.get(keys[i]);r.onsuccess=()=>{try{if(r.result)resolve(validateMap(r.result));else next(i+1)}catch{next(i+1)}};r.onerror=()=>next(i+1)};next(0);tx.oncomplete=()=>db.close()})}catch{return null}}
-async function cache(data:MapData){try{const db=await database();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('maps','readwrite');tx.objectStore('maps').put(data,'center-v6');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}catch{/* Online play also works when browser storage is unavailable. */}}
+async function cache(data:MapData,key='center-v6'){try{const db=await database();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('maps','readwrite');tx.objectStore('maps').put(data,key);tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}catch{/* Online play also works when browser storage is unavailable. */}}
 export async function loadMap(progress:(s:string)=>void,signal:AbortSignal):Promise<MapData>{
 progress('İndirilmiş Eskişehir haritası kontrol ediliyor…');
+// A map the player opened themselves wins over the bundled one until they discard it.
+const own=await cached(['imported']);if(signal.aborted)throw new DOMException('Aborted','AbortError');if(own)return own;
 try{const response=await fetch(new URL('./eskisehir-osm.json',document.baseURI),{signal});if(response.ok&&response.headers.get('content-type')?.includes('json')){const raw=await response.json();const data=validateMap(raw.format==='eskisehir-osm-v1'?raw:parseMap(raw));await cache(data);return data;}}catch(e){if(signal.aborted)throw e;}
 const saved=await cached(['center-v6']);if(signal.aborted)throw new DOMException('Aborted','AbortError');if(saved)return saved;
 const endpoints=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
@@ -80,5 +120,6 @@ try{const response=await fetch(endpoints[i]+'?data='+encodeURIComponent(mapQuery
 const legacy=await cached(['center-v5','center-v4','center-v3','center-v2','center-v1']);if(legacy)return legacy;
 throw Error('Harita kaynakları şu anda yanıt vermiyor. Yeniden deneyebilir veya indirilmiş bir harita dosyasını açabilirsin.');
 }
-export async function importMap(text:string){const raw=JSON.parse(text);const map=validateMap(raw.format==='eskisehir-osm-v1'?raw:parseMap(raw));await cache(map);return map;}
+export async function importMap(text:string){const raw=JSON.parse(text);const map={...validateMap(raw.format==='eskisehir-osm-v1'?raw:parseMap(raw)),imported:true};await cache(map,'imported');return map;}
+export async function forgetImportedMap(){try{const db=await database();await new Promise<void>(resolve=>{const tx=db.transaction('maps','readwrite');tx.objectStore('maps').delete('imported');tx.oncomplete=tx.onerror=()=>{db.close();resolve()}})}catch{/* Nothing stored without browser storage. */}}
 

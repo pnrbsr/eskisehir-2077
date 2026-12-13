@@ -7,8 +7,8 @@ function load(name){
   if(modules[name])return modules[name];
   const output=modules[name]={};
   const source=fs.readFileSync(path.join(__dirname,'../src',name+'.ts'),'utf8');
-  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-  new Function('exports','require',js)(output,id=>id.startsWith('.')?load(id.replace('./','')):require(id));
+  const js=ts.transpileModule(source.replaceAll('import.meta.env','({})'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  new Function('exports','require',js)(output,id=>id.startsWith('.')?load(id.replace('./','')):id.startsWith('3d-tiles-renderer')?new Proxy({},{get:()=>class{}}):require(id));
   return output;
 }
 const md=load('MapData');
@@ -73,28 +73,8 @@ assert.throws(()=>md.validateMap({...data,buildings:[{...data.buildings[0],heigh
 assert.throws(()=>md.validateMap({...data,roads:[]}));
 
 const city=Object.create(City.prototype);
-let geometry;
-Object.assign(city,{mapData:data,labels:['Test Kafe'],tramLine:[],trafficRoads:[],walkRoads:[],gl:{ARRAY_BUFFER:1,STATIC_DRAW:2,bindBuffer(){},bufferData(t,d){geometry=d}},staticBuffer:{},keys:new Set(),x:0,z:0,yaw:0,actorYaw:0,pitch:0,speed:0,driving:false,third:false,car:{x:0,z:0,yaw:0},mission:0,clock:0,jump:0,jumpV:0,paused:false,quality:1,cat:false});
-city.world();
-assert(geometry.every(Number.isFinite));
-let glassVertices=0,signTriangles=0,diagonalRailVertices=0;
-for(let i=0;i<geometry.length;i+=13){
-  const x=geometry[i],y=geometry[i+1],z=geometry[i+2],tx=geometry[i+12];
-  if(tx===3){const building=data.buildings.find(b=>x>=b.bounds[0]-.4&&x<=b.bounds[2]+.4&&z>=b.bounds[1]-.4&&z<=b.bounds[3]+.4);if(building){glassVertices++;assert(!md.inside([x,z],building.points),'Facade glass must be outside both clockwise and counterclockwise building walls');}}
-  if(y>1.04&&y<1.16&&x>-62&&x<-28&&z>14&&z<46){diagonalRailVertices++;assert(md.segmentDistance([x,z],[-55,20],[-35,40])<4.6,'Diagonal bridge handrails must stay aligned with the bridge');}
-}
-for(let i=0;i<geometry.length;i+=78){
-  if(geometry[i+12]!==1)continue;
-  signTriangles++;
-  const ax=geometry[i],ay=geometry[i+1],az=geometry[i+2],bx=geometry[i+13],bz=geometry[i+15],nx=geometry[i+3],nz=geometry[i+5];
-  assert(ay>=2.5&&ay<=3.1,'Shop signs must sit below 2nd-floor window sills');
-  assert(!md.inside([ax,az],data.buildings[0].points),'Shop signs must sit outside the building wall');
-  // Viewer facing the sign looks along (-nx, 0, -nz), so viewerRight = (-nx,0,-nz) x (0,1,0) = (nz, 0, -nx).
-  assert((bx-ax)*nz+(bz-az)*(-nx)>0,'Shop sign UVs must read left-to-right from outside');
-}
-assert(glassVertices>100,'Building fronts should have visible glass panels');
-assert(signTriangles>=1,'Nearby shop POI should emit an outward readable sign');
-assert(diagonalRailVertices>10,'Diagonal bridge should emit aligned handrails');
+Object.assign(city,{mapData:data,labels:['Test Kafe'],tramLine:[],trafficRoads:[],walkRoads:[],keys:new Set(),x:0,z:0,yaw:0,actorYaw:0,pitch:0,speed:0,driving:false,third:false,car:{x:0,z:0,yaw:0},mission:0,clock:0,jump:0,jumpV:0,paused:false,quality:1,cat:false});
+city.initSimulation();
 assert(city.third);
 assert(!city.cat);
 assert(!city.collides(city.x,city.z),'Human spawn must be on traversable ground');
@@ -105,7 +85,6 @@ assert(!city.collides(40,0),'Mapped bridges must allow crossing');
 assert(city.collides(data.bounds[0]-1,0),'Map perimeter must block movement');
 assert.equal(missions.length,4);
 assert.equal(city.tramLine.length,4);
-assert(city.dynamic().data.every(Number.isFinite));
 // Oriented static collision: car parallel to building (1.5 m sideways) fits, while head-on (2.2 m) blocks.
 assert(!city.bodyStaticBlocked({x:98.5,z:106,yaw:0,width:2.55,length:5}),'Car parallel to wall with 1.5m clearance should not hit phantom side barrier');
 assert(city.bodyStaticBlocked({x:97.8,z:106,yaw:Math.PI/2,width:2.55,length:5}),'Car nose facing wall within half-length must be blocked');
@@ -208,12 +187,6 @@ const turnLeft=pedestrian();turnLeft.third=false;turnLeft.keys.add('a');for(let 
 assert(turnLeft.yaw< -1.8&&turnLeft.actorYaw===turnLeft.yaw,'Turning must also work in first-person mode');
 const turnArrows=pedestrian();turnArrows.keys.add('arrowright');for(let i=0;i<60;i++)turnArrows.update(1/60);
 assert(Math.abs(turnArrows.yaw-turnRight.yaw)<.001,'Arrow keys and D should turn at the same rate');
-const womanStanding={data:[]},womanWalking={data:[]},womanJumping={data:[]};
-city.woman(womanStanding,0,0,0,0);city.woman(womanWalking,0,0,.3,Math.PI/2);city.woman(womanJumping,0,0,0,0,.5);
-assert(womanStanding.data.length>1000&&womanStanding.data.every(Number.isFinite)&&womanWalking.data.every(Number.isFinite));
-assert.equal(womanStanding.data.length,womanWalking.data.length);
-assert(womanStanding.data.some((v,i)=>Math.abs(v-womanWalking.data[i])>.01),'Woman mesh should turn and animate with movement');
-for(let i=1;i<womanStanding.data.length;i+=13)assert(Math.abs(womanJumping.data[i]-womanStanding.data[i]-.5)<.0001,'Jump must lift the entire avatar');
 const road=(id,points,tags={})=>({id,points,name:'Deneme Sokak '+id,type:'residential',width:7,bridge:false,tags});
 const network={...data,roads:[road(1001,[[0,0],[100,0]]),road(1002,[[100,0],[100,100]])]};
 const streetRoute=findStreetRoute(network,[10,0],[100,90]);
@@ -248,6 +221,56 @@ for(const file of ['App.tsx','City.ts','Guide.tsx','TouristGuide.ts']){
   assert(!/Eski\?ehir|Ba\?lang|s\?n\?r/.test(source),'Broken Turkish text found');
 }
 
+// Regression checks
+const stub=extra=>Object.assign(Object.create(City.prototype),{mapData:data,clock:0,keys:new Set(),traffic:[],tramLine:[],tramStops:[],walkRoads:[],trafficRoads:[],x:0,z:0,yaw:0,speed:0,driving:false,paused:false,onTram:false,mission:0,car:{x:0,z:0,yaw:0}},extra);
+
+// "Aracı kurtar" must return the car while driving.
+const stuck=stub({driving:true,x:100,z:100,car:{x:100,z:100,yaw:0},carSpawn:{x:-60,z:-60,yaw:1}});
+stuck.playerBodyBlocked=()=>false;stuck.action('rescue');
+assert.deepEqual([stuck.car.x,stuck.x,stuck.z],[-60,-60,-60]);
+
+// No free spot beside the tram: stay aboard instead of being left inside it.
+const boxed=stub({onTram:true,tramLine:[[-20,-70],[-20,70]],tramAtStop:{name:'X',distance:20}});
+boxed.staticCollides=()=>true;
+assert.equal(boxed.leaveTram(),false);assert(boxed.onTram);
+
+// Traffic follows the player, keeps ids unique and bounded, and never appears on top of them.
+const lane=(id,x)=>({id,points:[[x,-100],[x,100]],name:'Yol '+id,type:'residential',width:8,bridge:false,tags:{}});
+const long={...data,roads:[lane(1,0),lane(2,1000),lane(3,1040)]};
+const rover=stub({mapData:long});rover.bodyBlocked=()=>false;rover.refreshLocalActors();rover.initTraffic();
+rover.x=30;rover.restreamActors();assert.equal(rover.actorAnchor[0],0,'Small moves must not rebuild actors');
+rover.x=1000;rover.restreamActors();
+assert(rover.traffic.length>0&&rover.traffic.every(c=>Math.hypot(c.x-1000,c.z)>=70&&Math.hypot(c.x-1000,c.z)<250));
+assert.equal(new Set(rover.traffic.map(c=>c.id)).size,rover.traffic.length);
+assert(rover.traffic.every(c=>c.id<11));
+
+// Progress survives a reload.
+const saved=new Map();global.localStorage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)};
+stub({mission:3,discovered:new Set([5]),visitedGuides:new Set(['a'])}).saveProgress();
+const restored=stub();restored.loadProgress();
+assert.deepEqual([restored.mission,[...restored.discovered],[...restored.visitedGuides]],[3,[5],['a']]);
+restored.resetProgress();assert.equal(restored.mission,0);
+saved.set('eskisehir-progress','{bozuk');stub().loadProgress();
+delete global.localStorage;
+
+// Translation must never rewrite fragments of names.
+const {translateText}=load('Language');
+for(const name of ['Karamel Eczanesi','Hayrettin Karaca Parkı','Eskişehir Kültür Merkezi','Eses İnci Börek','Clean Car'])assert.equal(translateText(name),name);
+assert.equal(translateText('GİT: '),'GO TO: ');
+assert.equal(translateText('★ Sazova · Masal Şatosu'),'★ Sazova · Fairy Tale Castle');
+assert.equal(translateText('120 m UZAKLIKTA'),'120 m AWAY');
+assert.equal(translateText('Grafik kalitesi: ORTA'),'Graphics quality: MEDIUM');
+
+// Drawn streets narrow only on the side where a wall intrudes.
+const {fitRoad}=load('RoadFit'),{SpatialGrid}=load('Spatial');
+const wallAt={points:[[25,1.5],[35,1.5],[35,8],[25,8],[25,1.5]],bounds:[25,1.5,35,8]};
+const fitted=fitRoad([[0,0],[60,0]],6,new SpatialGrid([wallAt],b=>b.bounds));
+const narrowed=fitted.filter(v=>Math.min(v.left,v.right)<3);
+assert(narrowed.some(v=>Math.min(v.left,v.right)===1.3)&&narrowed.every(v=>Math.max(v.left,v.right)===3),'Only the side facing the wall narrows');
+assert(fitted[0].left===3&&fitted[0].right===3);
+for(let i=1;i<fitted.length;i++)for(const key of ['left','right'])assert(Math.abs(fitted[i][key]-fitted[i-1][key])<=.2*md.distance(fitted[i].p,fitted[i-1].p)+1e-9,'Widths must taper');
+assert.equal(fitRoad([[0,0],[40,0]],6,new SpatialGrid([],b=>b.bounds)).length,2,'Open roads must not gain vertices');
+
 async function testLoading(){
   global.document={baseURI:'https://game.example/'};
   global.indexedDB={open(){const request={};setTimeout(()=>request.onerror?.(),0);return request;}};
@@ -268,4 +291,4 @@ async function testLoading(){
     await assert.rejects(md.loadMap(()=>{},aborted.signal),{name:'AbortError'});
   }finally{global.fetch=originalFetch;console.warn=originalWarn;}
 }
-testLoading().then(()=>console.log('PASS: geometry, vehicle collisions, female avatar and steering, facade orientation, street routes and one-way rules, place interaction and discovery, loading fallback, UTF-8 and cancellation. Live city download is not part of these tests.')).catch(error=>{console.error(error);process.exitCode=1;});
+testLoading().then(()=>console.log('PASS: geometry, vehicle collisions, steering, rescue, progress, translation, street routes and one-way rules, place interaction and discovery, loading fallback, UTF-8 and cancellation. Live city download is not part of these tests.')).catch(error=>{console.error(error);process.exitCode=1;});

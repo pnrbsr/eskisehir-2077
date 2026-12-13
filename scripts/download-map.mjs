@@ -17,8 +17,8 @@ const westBox=[south,west,north,midLon].join(',');
 const eastBox=[south,midLon,north,east].join(',');
 
 const batches=[
-  {name:'Batı binalar (Sazova · Sümer · Kanlıkavak)',query:`[out:json][timeout:45];(way["building"](${westBox}););out geom;`},
-  {name:'Doğu binalar (Merkez · Adalar · Köprübaşı)',query:`[out:json][timeout:45];(way["building"](${eastBox}););out geom;`},
+  {name:'Batı binalar (Sazova · Sümer · Kanlıkavak)',query:`[out:json][timeout:45];(way["building"](${westBox});relation["building"](${westBox}););out geom;`},
+  {name:'Doğu binalar (Merkez · Adalar · Köprübaşı)',query:`[out:json][timeout:45];(way["building"](${eastBox});relation["building"](${eastBox}););out geom;`},
   {name:'Yollar, tramvay ve Porsuk suyu',query:`[out:json][timeout:45];(way["highway"](${fullBox});way["railway"="tram"](${fullBox});node["railway"="tram_stop"](${fullBox});node["place"]["name"](${fullBox});way["waterway"](${fullBox});way["natural"="water"](${fullBox});relation["natural"="water"](${fullBox}););out geom;`},
   {name:'Parklar, korular, ağaçlar, banklar ve çeşmeler',query:`[out:json][timeout:45];(way["leisure"~"park|garden|playground|pitch|fitness_station|track|dog_park"](${fullBox});relation["leisure"~"park|garden"](${fullBox});way["landuse"~"grass|forest|meadow|recreation_ground|orchard|village_green"](${fullBox});relation["landuse"~"forest|meadow|grass"](${fullBox});way["natural"~"wood|scrub|grassland|tree_row"](${fullBox});relation["natural"="wood"](${fullBox});node["natural"="tree"](${fullBox});node["amenity"~"bench|fountain"](${fullBox});node["leisure"="picnic_table"](${fullBox}););out geom;`},
   {name:'Dükkanlar, turistik yerler ve park isimleri',query:`[out:json][timeout:45];(nwr["shop"]["name"](${fullBox});nwr["amenity"]["name"](${fullBox});nwr["tourism"]["name"](${fullBox});nwr["leisure"]["name"](${fullBox}););out geom;`},

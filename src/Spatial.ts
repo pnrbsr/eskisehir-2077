@@ -5,15 +5,21 @@ export class SpatialGrid<T>{
   private cells=new Map<string,T[]>();
   private large:{item:T;bounds:number[]}[]=[];
   constructor(entries:T[],bounds:(item:T)=>number[],readonly cellSize=96){for(const item of entries){const b=bounds(item),x0=Math.floor(b[0]/cellSize),x1=Math.floor(b[2]/cellSize),z0=Math.floor(b[1]/cellSize),z1=Math.floor(b[3]/cellSize);if((x1-x0+1)*(z1-z0+1)>256){this.large.push({item,bounds:b});continue;}for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const key=x+','+z,list=this.cells.get(key)||[];list.push(item);this.cells.set(key,list);}}}
-  query(x:number,z:number,radius=0){const found=new Set<T>();for(let xx=Math.floor((x-radius)/this.cellSize);xx<=Math.floor((x+radius)/this.cellSize);xx++)for(let zz=Math.floor((z-radius)/this.cellSize);zz<=Math.floor((z+radius)/this.cellSize);zz++)for(const item of this.cells.get(xx+','+zz)||[])found.add(item);for(const entry of this.large){const b=entry.bounds;if(x+radius>=b[0]&&x-radius<=b[2]&&z+radius>=b[1]&&z-radius<=b[3])found.add(entry.item);}return [...found];}
+  query(x:number,z:number,radius=0){const cx=Math.floor((x-radius)/this.cellSize),cz=Math.floor((z-radius)/this.cellSize);
+    if(!this.large.length&&cx===Math.floor((x+radius)/this.cellSize)&&cz===Math.floor((z+radius)/this.cellSize))return this.cells.get(cx+','+cz)||[];
+    const found=new Set<T>();for(let xx=Math.floor((x-radius)/this.cellSize);xx<=Math.floor((x+radius)/this.cellSize);xx++)for(let zz=Math.floor((z-radius)/this.cellSize);zz<=Math.floor((z+radius)/this.cellSize);zz++)for(const item of this.cells.get(xx+','+zz)||[])found.add(item);for(const entry of this.large){const b=entry.bounds;if(x+radius>=b[0]&&x-radius<=b[2]&&z+radius>=b[1]&&z-radius<=b[3])found.add(entry.item);}return [...found];}
 }
 export type RoadSegment={a:P;b:P;road:Path};
 type Segment={a:P;b:P;width:number};
 function bounds(points:P[]):Bounds{let x=Infinity,z=Infinity,xx=-Infinity,zz=-Infinity;for(const p of points){x=Math.min(x,p[0]);z=Math.min(z,p[1]);xx=Math.max(xx,p[0]);zz=Math.max(zz,p[1]);}return [x,z,xx,zz];}
 function segmentBounds(s:Segment):Bounds{const r=s.width/2+.5;return [Math.min(s.a[0],s.b[0])-r,Math.min(s.a[1],s.b[1])-r,Math.max(s.a[0],s.b[0])+r,Math.max(s.a[1],s.b[1])+r];}
 export class WorldSpatial{
+  readonly monument:POI|undefined;
+  readonly aliMemorial:POI|undefined;
   buildings:SpatialGrid<Building>;roads:SpatialGrid<RoadSegment>;rivers:SpatialGrid<Segment>;waterEdges:SpatialGrid<Segment>;waters:SpatialGrid<P[]>;places:SpatialGrid<POI>;
   constructor(readonly data:MapData){this.buildings=new SpatialGrid(data.buildings,b=>b.bounds);const roads:RoadSegment[]=[],rivers:Segment[]=[],waterEdges:Segment[]=[];
+    this.monument=data.pois?.find(p=>p.id===6723756864);
+    this.aliMemorial=data.pois?.find(p=>p.id===4937090319);
     for(const road of data.roads)for(let i=1;i<road.points.length;i++)roads.push({a:road.points[i-1],b:road.points[i],road});
     for(const river of data.rivers)for(let i=1;i<river.points.length;i++)rivers.push({a:river.points[i-1],b:river.points[i],width:river.width});
     for(const poly of data.waters)for(let i=1;i<poly.length;i++)waterEdges.push({a:poly[i-1],b:poly[i],width:0});

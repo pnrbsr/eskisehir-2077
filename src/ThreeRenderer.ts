@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {buildLandmarks} from './CityLandmarks';
+import { TilesRenderer } from '3d-tiles-renderer';
+import { GoogleCloudAuthPlugin, GLTFExtensionsPlugin, TileCompressionPlugin, UnloadTilesPlugin } from '3d-tiles-renderer/plugins';
+import { ReorientationPlugin } from '3d-tiles-renderer/three/plugins';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import {
   buildingOutline,
   distance,
@@ -27,7 +32,10 @@ import { TasteStops3D } from './TasteStops3D';
 import {chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility} from './RenderChunks';
 import type {StaticCell} from './RenderChunks';
 import {sharedSpatial} from './Spatial';
+import {fitRoad} from './RoadFit';
+import type {RoadPoint} from './RoadFit';
 import type { PlacedGuideStop } from './TasteStops3D';
+import { origin } from './MapData';
 
 export type { PlacedGuideStop, ProjectedLabel };
 
@@ -300,7 +308,44 @@ function addRoadRibbon(
   }
 }
 
-function buildingTint(tag: string | undefined, id: number): V3 {
+/** Road surface with a separate half width per side at every vertex. */
+function addFittedRibbon(b: GeoBuilder, line: RoadPoint[], width: number, extra: number, y: number, uRepeatAcross: number, vMeters: number, curbHeight = 0, curbBuilder?: GeoBuilder) {
+  let dist = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const p = line[i];
+    const len = distance(a.p, p.p);
+    if (len < 0.02) continue;
+    const nx = (p.p[1] - a.p[1]) / len;
+    const nz = -(p.p[0] - a.p[0]) / len;
+    const at = (v: RoadPoint, side: number, height = y): V3 => {
+      const half = (side > 0 ? v.left : v.right) + extra;
+      return [v.p[0] + nx * half * side, height, v.p[1] + nz * half * side];
+    };
+    const v0 = dist / vMeters;
+    const v1 = (dist + len) / vMeters;
+    // Crop the texture where a side is narrowed so lane markings stay on the centreline.
+    const u = (v: RoadPoint, side: number) => uRepeatAcross * (0.5 - side * ((side > 0 ? v.left : v.right) + extra) / (width + extra * 2));
+    b.quad(at(a, 1), at(a, -1), at(p, -1), at(p, 1), [0, 1, 0], [u(a, 1), v0], [u(a, -1), v0], [u(p, -1), v1], [u(p, 1), v1]);
+    if (curbBuilder) {
+      curbBuilder.quad(at(p, 1, y - curbHeight), at(a, 1, y - curbHeight), at(a, 1), at(p, 1), [nx, 0, nz], [v1, 0], [v0, 0], [v0, 1], [v1, 1]);
+      curbBuilder.quad(at(a, -1, y - curbHeight), at(p, -1, y - curbHeight), at(p, -1), at(a, -1), [-nx, 0, -nz], [v0, 0], [v1, 0], [v1, 1], [v0, 1]);
+    }
+    dist += len;
+  }
+  // Smooth joint disks at the bends of the original road.
+  for (const v of line) {
+    if (!v.bend) continue;
+    const radius = Math.min(v.left, v.right) + extra;
+    for (let k = 0; k < 8; k++) {
+      const ang0 = (k * Math.PI) / 4;
+      const ang1 = ((k + 1) * Math.PI) / 4;
+      b.tri([v.p[0], y - 0.001, v.p[1]], [v.p[0] + Math.cos(ang1) * radius, y - 0.001, v.p[1] + Math.sin(ang1) * radius], [v.p[0] + Math.cos(ang0) * radius, y - 0.001, v.p[1] + Math.sin(ang0) * radius], [0, 1, 0], [0.5, 0.5], [0.5, 0.5], [0.5, 0.5]);
+    }
+  }
+}
+
+function buildingTint(tag: string | undefined, id: number, material=''): V3 {
   const names: Record<string, V3> = {
     white: [1.0, 1.0, 0.98],
     beige: [0.97, 0.93, 0.85],
@@ -325,6 +370,11 @@ function buildingTint(tag: string | undefined, id: number): V3 {
       0.55 + (parseInt(v.slice(5, 7), 16) / 255) * 0.45,
     ];
   }
+  const surface=material.toLowerCase();
+  if(surface.includes('brick')||surface.includes('tuğla')||surface.includes('tugla'))return [1.0,.91,.84];
+  if(surface.includes('wood')||surface.includes('timber')||surface.includes('ahşap'))return [1.0,.93,.82];
+  if(surface.includes('stone')||surface.includes('taş'))return [.97,.96,.9];
+  if(surface.includes('glass'))return [.83,.92,1.0];
   const tints: V3[] = [
     [1.0, 0.98, 0.94],
     [0.95, 0.92, 0.88],
@@ -380,6 +430,8 @@ export class ThreeRenderer {
   streetSignTexCache = new Map<string, THREE.CanvasTexture>();
   activeShopSigns = new Map<number, THREE.Group>();
   activeStreetSigns = new Map<string, THREE.Group>();
+  private pendingShops:SignMount[]=[];
+  private pendingStreets:StreetSignMount[]=[];
   signRefreshPos: P = [1e9, 1e9];
   boats: { group: THREE.Group; baseY: number; phase: number }[] = [];
   castlePos: P | null = null;
@@ -411,13 +463,26 @@ export class ThreeRenderer {
   cullX=Infinity;cullZ=Infinity;cullAt=0;
   viewportWidth=0;viewportHeight=0;viewportRatio=0;frameAt=0;frameMs=20;resolutionScale=1;autoAt=0;
   performanceStats={fps:0,drawCalls:0,triangles:0,pixelRatio:1};
+  googleTiles: TilesRenderer | null = null;
+  googleCredits: HTMLDivElement | null = null;
+  googleCreditsAt = 0;
+  private googleTick = -Infinity;
+  private googleDeadline = 0;
+  private googleProbeAt = 0;
+  private googleRay = Object.assign(new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,-1,0), 0, 180), {firstHitOnly:true});
+  googleDataCredits: HTMLSpanElement | null = null;
+  googleStatus: HTMLSpanElement | null = null;
+  tasteStopUpdateAt = 0;
 
   constructor(canvas: HTMLCanvasElement, mapData: MapData, labels: string[], missionCoords: P[]) {
     this.mapData = mapData;
     this.labels = labels;
 
+    const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
     const renderer = new THREE.WebGLRenderer({
       canvas,
+      // The canvas is rendered at near-native device resolution; MSAA adds a
+      // large bandwidth cost on high-DPI displays with little visible benefit.
       antialias: false,
       alpha: false,
       powerPreference: 'high-performance',
@@ -429,10 +494,11 @@ export class ThreeRenderer {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer = renderer;
 
-    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     this.textures = createCityTextures(maxAniso);
 
     const scene = new THREE.Scene();
+    scene.matrixAutoUpdate=false;
     scene.background = new THREE.Color(0xcbdde9);
     scene.fog = new THREE.FogExp2(0xd2e1ee, 0.00172);
     this.scene = scene;
@@ -471,20 +537,30 @@ export class ThreeRenderer {
 
     // Animated water material for Porsuk River
     this.waterMaterial = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(0x1b4658),
-      roughness: 0.14,
-      metalness: 0.15,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      color: new THREE.Color(0x085468),
+      emissive: new THREE.Color(0x023d48),
+      side: THREE.DoubleSide,
+      roughness: 0.38,
+      metalness: 0,
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.32,
       normalMap: this.textures.waterNormal,
-      normalScale: new THREE.Vector2(0.55, 0.55),
+      normalScale: new THREE.Vector2(0.23, 0.23),
     });
     this.disposables.push(this.waterMaterial);
 
     // Build entire static Eskişehir world
     this.buildStaticWorld(mapData, missionCoords);
+    buildLandmarks(scene,mapData,this.disposables);
     splitInstances(scene);
     this.staticCells=collectStaticCells(scene,this.skyDome);
+    for(const {object} of this.staticCells) if(object instanceof THREE.Mesh) object.matrixAutoUpdate=false;
+    // The playable world is the local OSM scene. A key alone must never
+    // replace it with terrain imagery during play.
+    if (import.meta.env.DEV && new URLSearchParams(location.search).get('preview') === 'google3d'
+        && import.meta.env.VITE_GOOGLE_MAPS_API_KEY) {
+      this.initGoogleTiles(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
+    }
 
     // Precompute street-facing shop signboards & Turkish street name signposts across the entire map
     this.shopMounts = computeShopMounts(mapData);
@@ -518,6 +594,117 @@ export class ThreeRenderer {
     this.snowFarPoints = snowFar.points;
     this.snowFarBase = snowFar.base;
     scene.add(this.snowFarPoints);
+  }
+
+  private initGoogleTiles(apiKey: string) {
+    const tiles = new TilesRenderer();
+    tiles.registerPlugin(new GoogleCloudAuthPlugin({
+      apiToken: apiKey,
+      autoRefreshToken: true,
+      useRecommendedSettings: true,
+      logoUrl: 'https://maps.gstatic.com/mapfiles/api-3/images/google4.png',
+    }));
+    tiles.registerPlugin(new TileCompressionPlugin());
+    tiles.registerPlugin(new UnloadTilesPlugin());
+    const draco = new DRACOLoader();
+    draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+    draco.setWorkerLimit(2);
+    tiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader: draco }));
+
+    // Use the tile renderer's WGS84 transform, anchored at Eskişehir ground level.
+    tiles.registerPlugin(new ReorientationPlugin({
+      lat: THREE.MathUtils.degToRad(origin.lat),
+      lon: THREE.MathUtils.degToRad(origin.lon),
+      height: 792,
+      // Rotate the tangent frame BEFORE inversion so the origin stays fixed.
+      azimuth: Math.PI,
+      recenter: true,
+    }));
+    tiles.setCamera(this.camera);
+    tiles.downloadQueue.maxJobsPerOrigin = 4;
+    tiles.parseQueue.maxJobs = 1;
+    tiles.group.visible = false;
+    this.scene.add(tiles.group);
+    this.googleTiles = tiles;
+
+    const credits = document.createElement('div');
+    credits.className = 'google-tiles-credit';
+    credits.style.cssText = 'position:absolute;z-index:8;right:12px;bottom:12px;max-width:min(70vw,720px);padding:4px 7px;border-radius:3px;background:rgba(255,255,255,.82);color:#333;font:11px/1.35 Arial,sans-serif;pointer-events:auto;text-align:right';
+    const logo = document.createElement('img');
+    logo.src = 'https://maps.gstatic.com/mapfiles/api-3/images/google4.png';
+    logo.alt = 'Google';
+    logo.style.cssText = 'display:block;width:66px;height:auto;margin:0 0 2px auto';
+    const dataCredits = document.createElement('span');
+    dataCredits.textContent = 'Google Maps';
+    const status = document.createElement('span');
+    status.textContent = '3D harita verisi bekleniyor…';
+    status.style.cssText = 'display:block;color:#7b3d00;font-size:10px;margin-top:2px';
+    credits.append(logo, dataCredits, status);
+    tiles.addEventListener('load-error', ({ error }) => {
+      if (this.googleTiles !== tiles) return;
+      const statusCode = error.message.match(/(?:error code|status(?: code)?)\s*(\d{3})/i)?.[1];
+      let message = statusCode === '403'
+        ? 'Google 403: Maps Tiles API, faturalandırma ve anahtar kısıtlamalarını kontrol et.'
+        : statusCode === '400'
+          ? 'Google 400: API anahtarı veya Maps Tiles API ayarını kontrol et.'
+          : statusCode === '429'
+            ? 'Google 429: istek kotası aşıldı.'
+            : `Google harita verisi alınamadı: ${error.message.replace(apiKey, '[anahtar]').slice(0, 100)}`;
+      if (this.googleStatus) this.googleStatus.textContent = message;
+      console.warn('Google 3D Tiles load error:', message);
+    });
+    this.renderer.domElement.parentElement?.appendChild(credits);
+    this.googleCredits = credits;
+    this.googleDataCredits = dataCredits;
+    this.googleStatus = status;
+  }
+
+  private updateGoogle(now:number, x:number, z:number) {
+    const tiles=this.googleTiles;
+    if (!tiles || now-this.googleTick<80) return;
+    this.googleTick=now;
+    if (!this.googleDeadline) this.googleDeadline=now+15000;
+    this.camera.updateMatrixWorld(true);
+    tiles.group.updateMatrixWorld();
+    tiles.setResolutionFromRenderer(this.camera,this.renderer);
+    tiles.update();
+
+    // Only use detailed tiles with a surface beneath the player. Coarse
+    // globe tiles can be selected long before street geometry is available.
+    if (now>=this.googleProbeAt || !tiles.visibleTiles.size) {
+      this.googleProbeAt=now+500;
+      let ready=false;
+      for (const tile of tiles.visibleTiles) {
+        if (tile.geometricError>5) continue;
+        this.googleRay.ray.origin.set(x,90,z);
+        const hit=this.googleRay.intersectObject(tiles.group,false)[0];
+        if (hit && Math.abs(hit.point.y)<75) {
+          tiles.group.position.y-=hit.point.y+.08;
+          tiles.group.updateMatrixWorld(true);
+          ready=true;
+        }
+        break;
+      }
+      tiles.group.visible=ready;
+      if(ready) {
+        this.googleDeadline=now+15000;
+        if(this.googleStatus)this.googleStatus.textContent='';
+      }
+    }
+    if(!tiles.group.visible && now>=this.googleDeadline) {
+      this.googleTiles=null;
+      this.scene.remove(tiles.group);
+      tiles.dispose();
+      this.googleCredits?.remove();
+      this.googleCredits=null;
+      console.info('Google 3D unavailable at street level. Continuing with local OSM.');
+      return;
+    }
+    if (tiles.group.visible && now-this.googleCreditsAt>900) {
+      const source=tiles.getAttributions().filter(a=>a.type==='string').map(a=>a.value).filter(Boolean).join(' / ');
+      if(this.googleDataCredits)this.googleDataCredits.textContent=source?'Google / '+source:'Google Maps';
+      this.googleCreditsAt=now;
+    }
   }
 
   private buildEnvironment(renderer: THREE.WebGLRenderer) {
@@ -636,7 +823,7 @@ export class ThreeRenderer {
     const width = b[2] - b[0];
     const depth = b[3] - b[1];
 
-    // 1. Snowy terrain ground plane (slightly below roads/sidewalks)
+    // 1. Snowy terrain plane. River water is deliberately above it so the flat snow base cannot cover Porsuk.
     const groundGeo = new THREE.PlaneGeometry(width + 800, depth + 800);
     groundGeo.rotateX(-Math.PI / 2);
     this.textures.snowMap.repeat.set(Math.max(40, Math.round((width + 800) / 36)), Math.max(40, Math.round((depth + 800) / 36)));
@@ -725,9 +912,11 @@ export class ThreeRenderer {
     const waterB = new GeoBuilder();
     const quayB = new GeoBuilder();
     const quayCapB = new GeoBuilder();
-    const waterY = -0.52;
+    const waterY = 0.025;
+    const waterBedY = -0.72;
     const quayTop = 0.08;
 
+    const waterIndex=sharedSpatial(data).waters;
     for (const water of data.waters) {
       addHorizontalPoly(waterB, water, waterY, 14);
       const outline = buildingOutline(water);
@@ -738,12 +927,12 @@ export class ThreeRenderer {
         if (len < 0.4) continue;
         // Skip quay walls under bridges
         const mid: P = [(a[0] + p[0]) / 2, (a[1] + p[1]) / 2];
-        if (data.roads.some(r => r.bridge && nearPath(mid, r.points) < r.width / 2 + 1.2)) continue;
+        if (sharedSpatial(data).roads.query(...mid,1.2).some(s=>s.road.bridge && segmentDistance(mid,s.a,s.b)<s.road.width/2+1.2)) continue;
         const nx = -(p[1] - a[1]) / len;
         const nz = (p[0] - a[0]) / len;
         quayB.quad(
-          [a[0], waterY - 0.15, a[1]],
-          [p[0], waterY - 0.15, p[1]],
+          [a[0], waterBedY, a[1]],
+          [p[0], waterBedY, p[1]],
           [p[0], quayTop, p[1]],
           [a[0], quayTop, a[1]],
           [nx, 0, nz],
@@ -756,13 +945,16 @@ export class ThreeRenderer {
     }
 
     for (const river of data.rivers) {
-      addRoadRibbon(waterB, river.points, river.width, waterY, 1, 14);
-      // Stone quay embankment walls on both banks of Porsuk River
+      // Keep the real shoreline wherever OSM has a water polygon. A second
+      // constant-width strip with stone curbs makes a road down the river.
       for (let i = 1; i < river.points.length; i++) {
         const a = river.points[i - 1];
         const p = river.points[i];
         const len = distance(a, p);
         if (len < 0.4) continue;
+        const midPoint:P=[(a[0]+p[0])/2,(a[1]+p[1])/2];
+        if(waterIndex.query(...midPoint).some(ring=>inside(midPoint,ring))) continue;
+        addRoadRibbon(waterB,[a,p],river.width,waterY-.005,1,14);
         const nx = (p[1] - a[1]) / len;
         const nz = -(p[0] - a[0]) / len;
         const hw = river.width / 2;
@@ -772,14 +964,14 @@ export class ThreeRenderer {
           const bx = p[0] + nx * hw * side;
           const bz = p[1] + nz * hw * side;
           const mid: P = [(ax + bx) / 2, (az + bz) / 2];
-          if (data.roads.some(r => r.bridge && nearPath(mid, r.points) < r.width / 2 + 1.2)) continue;
+          if (sharedSpatial(data).roads.query(...mid,1.2).some(s=>s.road.bridge && segmentDistance(mid,s.a,s.b)<s.road.width/2+1.2)) continue;
           // Stone wall facing river
           const wnx = -nx * side;
           const wnz = -nz * side;
           if (side > 0) {
             quayB.quad(
-              [ax, waterY - 0.15, az],
-              [bx, waterY - 0.15, bz],
+              [ax, waterBedY, az],
+              [bx, waterBedY, bz],
               [bx, quayTop, bz],
               [ax, quayTop, az],
               [wnx, 0, wnz],
@@ -790,8 +982,8 @@ export class ThreeRenderer {
             );
           } else {
             quayB.quad(
-              [bx, waterY - 0.15, bz],
-              [ax, waterY - 0.15, az],
+              [bx, waterBedY, bz],
+              [ax, waterBedY, az],
               [ax, quayTop, az],
               [bx, quayTop, bz],
               [wnx, 0, wnz],
@@ -815,7 +1007,13 @@ export class ThreeRenderer {
         }
       }
     }
-    this.addMesh(waterB.toGeometry(), this.waterMaterial, false, true);
+    const waterGeometry=waterB.toGeometry();
+    if(waterGeometry){
+      // Continuous flowing ripples across adjoining segments.
+      const pos=waterGeometry.getAttribute('position'),uv=waterGeometry.getAttribute('uv');
+      for(let i=0;i<pos.count;i++)uv.setXY(i,pos.getX(i)/9,pos.getZ(i)/5);
+      this.addMesh(waterGeometry,this.waterMaterial,false,true);
+    }
 
     const quayMat = new THREE.MeshStandardMaterial({
       map: this.textures.stoneQuayMap,
@@ -843,6 +1041,8 @@ export class ThreeRenderer {
     const dummy = new THREE.Object3D();
 
     for (const road of sortedRoads) {
+      // Indoor corridors are inside buildings and have no street surface.
+      if (road.type === 'corridor') continue;
       const pedestrian = ['pedestrian', 'footway', 'path', 'steps', 'cycleway'].includes(road.type);
       const tier = road.bridge
         ? 5
@@ -863,22 +1063,15 @@ export class ThreeRenderer {
       }
 
       // Raised sidewalk flanking road
-      addRoadRibbon(
-        sidewalkB,
-        road.points,
-        road.width + (pedestrian ? 0.6 : 2.8),
-        baseY - 0.012,
-        2,
-        5,
-        !pedestrian,
-        road.bridge ? 0.45 : 0.09,
-        curbB,
-      );
+      const line: RoadPoint[] = road.bridge
+        ? road.points.map((p, i) => ({ p, left: road.width / 2, right: road.width / 2, bend: i > 0 && i < road.points.length - 1 }))
+        : fitRoad(road.points, road.width, sharedSpatial(data).buildings);
+      addFittedRibbon(sidewalkB, line, road.width, pedestrian ? 0.3 : 1.4, baseY - 0.012, 2, 5, road.bridge ? 0.45 : 0.09, pedestrian ? undefined : curbB);
 
       if (pedestrian) {
-        addRoadRibbon(pavingB, road.points, road.width, baseY + 0.02, Math.max(1, Math.round(road.width / 2.2)), 4.5);
+        addFittedRibbon(pavingB, line, road.width, 0, baseY + 0.02, Math.max(1, Math.round(road.width / 2.2)), 4.5);
       } else {
-        addRoadRibbon(asphaltB, road.points, road.width, baseY + 0.022, 1, 12);
+        addFittedRibbon(asphaltB, line, road.width, 0, baseY + 0.022, 1, 12);
       }
 
       if (road.bridge) {
@@ -1026,21 +1219,33 @@ export class ThreeRenderer {
     const balconySlabs: THREE.Matrix4[] = [];
     const balconyRails: THREE.Matrix4[] = [];
     const chimneys: THREE.Matrix4[] = [];
+    const retailAmenityTypes=new Set(['cafe','restaurant','fast_food','food_court','pharmacy','bank','atm','hotel','pub','bar','bakery','pastry','hairdresser','cinema','theatre','clinic','doctors','dentist']);
+    const shopBuildingIds=new Set<number>();
+    const buildingIndex=sharedSpatial(data).buildings;
+    for(const poi of data.pois){
+      if(!poi.tags?.shop&&!retailAmenityTypes.has(poi.type))continue;
+      let best:Building|undefined,bestDistance=18;
+      for(const candidate of buildingIndex.query(poi.x,poi.z,18)){
+        const ring=buildingOutline(candidate.points),d=inside([poi.x,poi.z],ring)?0:nearPath([poi.x,poi.z],ring);
+        if(d<bestDistance){best=candidate;bestDistance=d;}
+      }
+      if(best)shopBuildingIds.add(best.id);
+    }
 
     for (const building of data.buildings) {
-      if (castleBuildingIds.has(building.id)) continue;
+      if (castleBuildingIds.has(building.id)||building.id===207891035) continue;
       const h = building.height;
       const outline = buildingOutline(building.points);
       if (outline.length < 4) continue;
       const style = Math.abs(building.id) % facadeBuilders.length;
       const fb = facadeBuilders[style];
-      const tint = buildingTint(building.tags['building:colour'], building.id);
+      const tint = buildingTint(building.tags['building:facade:colour']||building.tags['building:colour']||building.tags['building:facade:color'], building.id,building.tags['building:facade:material']||building.tags['building:material']||'');
       const cx = (building.bounds[0] + building.bounds[2]) / 2;
       const cz = (building.bounds[1] + building.bounds[3]) / 2;
       const distCenter = distHub(cx, cz);
-      const isCentral = distCenter < 380;
-      const hasShopGround = isCentral && h >= 6.2;
-      const wallStartY = hasShopGround ? 3.1 : 0;
+      const hasShopGround = h >= 3 && (shopBuildingIds.has(building.id)||!!building.tags.shop||retailAmenityTypes.has(building.tags.amenity||''));
+      const shopHeight=Math.min(3.1,h);
+      const wallStartY = hasShopGround ? shopHeight : 0;
 
       // Centroid for sloped hip roof
       const ringPts = outline.slice(0, -1);
@@ -1053,8 +1258,16 @@ export class ThreeRenderer {
       meanX /= ringPts.length;
       meanZ /= ringPts.length;
       const span = Math.hypot(building.bounds[2] - building.bounds[0], building.bounds[3] - building.bounds[1]);
-      const usePitchedRoof = h < 26 && span < 42 && span > 4 && inside([meanX, meanZ], ringPts);
-      const roofPeak = h + Math.min(2.6, Math.max(1.1, span * 0.085));
+      const roofShape=(building.tags['roof:shape']||'').toLowerCase();
+      const kind=(building.tags.building||'yes').toLowerCase();
+      const houseLike=['house','detached','semidetached_house','bungalow','cabin','terrace','hut','barn'].includes(kind);
+      const footprintArea=ringPts.reduce((sum,p,i)=>{const q=ringPts[(i+1)%ringPts.length];return sum+p[0]*q[1]-q[0]*p[1];},0)/2;
+      const smallMappedHouse=kind==='yes'&&building.levels<=2&&Math.abs(footprintArea)<150&&span<24&&distCenter>220;
+      const explicitPitched=['gabled','hipped','pyramidal','half-hipped','crosspitched','gambrel','mansard','round','onion','cone','dome','skillion'].includes(roofShape);
+      const inferredPitched=!roofShape&&(houseLike||smallMappedHouse);
+      const usePitchedRoof = h < 26 && span < 42 && span > 4 && inside([meanX, meanZ], ringPts)&&(explicitPitched||inferredPitched);
+      const taggedRoofHeight=parseFloat(building.tags['roof:height']||'');
+      const roofPeak = h + (Number.isFinite(taggedRoofHeight)&&taggedRoofHeight>0?Math.min(8,taggedRoofHeight):Math.min(2.6, Math.max(1.1, span * 0.085)));
 
       for (let i = 1; i < outline.length; i++) {
         const a = outline[i - 1];
@@ -1073,22 +1286,23 @@ export class ThreeRenderer {
           const row = Math.abs(building.id * 17 + i * 3) % 4;
           const bottom = (row+.007)/4, top = (row+.993)/4;
           // Batch snow-capped projecting awnings with their contrasting valances.
-          if (len>4 && len<42 && distCenter<310 && row!==1) {
+          if (len>4 && len<42 && row!==1) {
             const cloth:V3=row===0?[.28,.11,.035]:row===2?[.36,.035,.025]:[.025,.14,.12];
             const edge=(t:number,y:number,depth:number):V3=>[a[0]+dx*t+nx*depth,y,a[1]+dz*t+nz*depth];
             for(let k=0;k<su;k++){
               const l=len*k/su+.22,r=len*(k+1)/su-.22;
               const lip=row===2?.94:.56;
-              const left=edge(l,2.66,lip),right=edge(r,2.66,lip);
-              canopies.quad(edge(l,3.04,0),edge(r,3.04,0),right,left,[nx*.4,.91,nz*.4],[0,0],[1,0],[1,1],[0,1],[.76,.83,.9]);
-              canopies.quad(right,left,edge(l,2.48,lip),edge(r,2.48,lip),[nx,0,nz],[0,0],[1,0],[1,1],[0,1],cloth);
+              const canopyTop=Math.min(3.04,shopHeight-.06),canopyBottom=Math.max(.45,canopyTop-.56);
+              const left=edge(l,canopyBottom+.18,lip),right=edge(r,canopyBottom+.18,lip);
+              canopies.quad(edge(l,canopyTop,0),edge(r,canopyTop,0),right,left,[nx*.4,.91,nz*.4],[0,0],[1,0],[1,1],[0,1],[.76,.83,.9]);
+              canopies.quad(right,left,edge(l,canopyBottom,lip),edge(r,canopyBottom,lip),[nx,0,nz],[0,0],[1,0],[1,1],[0,1],cloth);
             }
           }
           shopfrontB.quad(
             [p[0], 0, p[1]],
             [a[0], 0, a[1]],
-            [a[0], 3.1, a[1]],
-            [p[0], 3.1, p[1]],
+            [a[0], shopHeight, a[1]],
+            [p[0], shopHeight, p[1]],
             [nx, 0, nz],
             [0, bottom],
             [su, bottom],
@@ -1548,7 +1762,7 @@ export class ThreeRenderer {
       // Riverside wrought-iron railings & vintage globe lamps along Porsuk banks
       for (let d = 6; d < total - 6; d += 14) {
         const p = sample(river.points, d);
-        if (data.roads.some(r => r.bridge && nearPath([p.x, p.z], r.points) < r.width / 2 + 2.5)) continue;
+        if (sharedSpatial(data).roads.query(p.x,p.z,2.5).some(s=>s.road.bridge && segmentDistance([p.x,p.z],s.a,s.b)<s.road.width/2+2.5)) continue;
         const off = river.width / 2 + 0.42;
         for (const side of [-1, 1]) {
           const lx = p.x + Math.cos(p.yaw) * off * side;
@@ -1620,6 +1834,7 @@ export class ThreeRenderer {
 
     // 1. Closest 36 real OSM shops/cafes/landmarks within 175 m get crisp 512x128 illuminated 3D signboards
     const nearShops = this.shopMounts
+      .filter(m=>Math.abs(m.x-px)<175 && Math.abs(m.z-pz)<175)
       .map(m => ({ m, d: Math.hypot(m.x - px, m.z - pz) }))
       .filter(e => e.d < 175)
       .sort((a, b) => a.d - b.d)
@@ -1627,10 +1842,52 @@ export class ThreeRenderer {
     const keepShopIds = new Set(nearShops.map(e => e.m.poi.id));
 
     for (const [id, group] of this.activeShopSigns) {
-      if (!keepShopIds.has(id)) group.visible = false;
+      group.visible = keepShopIds.has(id);
     }
 
-    for (const { m } of nearShops) {
+    this.pendingShops=nearShops.map(e=>e.m).reverse();
+    const nearStreets = this.streetMounts
+      .filter(m=>Math.abs(m.x-px)<130 && Math.abs(m.z-pz)<130)
+      .map(m=>({m,d:Math.hypot(m.x-px,m.z-pz)}))
+      .filter(e=>e.d<130).sort((a,b)=>a.d-b.d).slice(0,16);
+    const keepStreetIds=new Set(nearStreets.map(e=>e.m.id));
+    for(const [id,group] of this.activeStreetSigns) group.visible=keepStreetIds.has(id);
+    this.pendingStreets=nearStreets.map(e=>e.m).reverse();
+    this.evictSigns(this.activeShopSigns, keepShopIds, 72, px, pz);
+    this.evictSigns(this.activeStreetSigns, keepStreetIds, 32, px, pz);
+  }
+
+  /** Keep a small cache of hidden signs and free the farthest ones beyond it. */
+  private evictSigns<K>(signs: Map<K, THREE.Group>, keep: Set<K>, limit: number, px: number, pz: number) {
+    if (signs.size <= limit) return;
+    const far = [...signs].filter(([id]) => !keep.has(id))
+      .sort(([, a], [, b]) => Math.hypot(b.position.x - px, b.position.z - pz) - Math.hypot(a.position.x - px, a.position.z - pz))
+      .slice(0, signs.size - limit);
+    for (const [id, group] of far) {
+      signs.delete(id);
+      this.disposeSign(group);
+    }
+  }
+
+  private disposeSign(group: THREE.Group) {
+    this.scene.remove(group);
+    for (const resource of group.userData.resources as { dispose(): void }[]) resource.dispose();
+    const { shopId, streetKey } = group.userData as { shopId?: number; streetKey?: string };
+    if (shopId !== undefined) {
+      this.shopSignTexCache.get(shopId)?.dispose();
+      this.shopSignTexCache.delete(shopId);
+    }
+    // Street textures are shared by every post with the same name.
+    if (streetKey !== undefined && ![...this.activeStreetSigns.values()].some(other => other !== group && other.userData.streetKey === streetKey)) {
+      this.streetSignTexCache.get(streetKey)?.dispose();
+      this.streetSignTexCache.delete(streetKey);
+    }
+  }
+
+  // Limit new canvas textures and GPU uploads when entering a dense street.
+  private streamSigns(){
+    while(this.pendingShops.length){
+      const m=this.pendingShops.pop()!;
       let group = this.activeShopSigns.get(m.poi.id);
       if (!group) {
         group = new THREE.Group();
@@ -1641,7 +1898,6 @@ export class ThreeRenderer {
         if (!tex) {
           tex = createShopSignTexture(m.poi.name, m.poi.type);
           this.shopSignTexCache.set(m.poi.id, tex);
-          this.disposables.push(tex);
         }
 
         const style = turkishCategory(m.poi.type);
@@ -1655,7 +1911,9 @@ export class ThreeRenderer {
         });
         const frameGeo = new THREE.BoxGeometry(m.width + 0.14, m.height + 0.12, 0.18);
         const faceGeo = new THREE.PlaneGeometry(m.width, m.height);
-        this.disposables.push(frameMat, faceMat, frameGeo, faceGeo);
+        group.userData.shopId = m.poi.id;
+        const resources: { dispose(): void }[] = [frameMat, faceMat, frameGeo, faceGeo];
+        group.userData.resources = resources;
 
         const cabinet = new THREE.Mesh(frameGeo, frameMat);
         cabinet.castShadow = true;
@@ -1672,7 +1930,7 @@ export class ThreeRenderer {
           back.rotation.y = Math.PI;
           group.add(back);
           const legGeo = new THREE.BoxGeometry(0.12, m.y, 0.12);
-          this.disposables.push(legGeo);
+          resources.push(legGeo);
           for (const sx of [-m.width * 0.36, m.width * 0.36]) {
             const leg = new THREE.Mesh(legGeo, frameMat);
             leg.position.set(sx, -m.y / 2, 0);
@@ -1683,7 +1941,7 @@ export class ThreeRenderer {
           // Projecting colored shop awning below the signboard for street-level realism!
           const awningGeo = new THREE.BoxGeometry(m.width + 0.3, 0.12, 0.72);
           const awningMat = new THREE.MeshStandardMaterial({ color: style.bg, roughness: 0.82 });
-          this.disposables.push(awningGeo, awningMat);
+          resources.push(awningGeo, awningMat);
           const awning = new THREE.Mesh(awningGeo, awningMat);
           awning.position.set(0, -m.height * 0.68, 0.28);
           awning.rotation.x = 0.22;
@@ -1693,21 +1951,13 @@ export class ThreeRenderer {
 
         this.scene.add(group);
         this.activeShopSigns.set(m.poi.id, group);
+        break;
       }
       group.visible = true;
     }
 
-    // 2. Closest 16 Turkish street name signposts within 130 m
-    const nearStreets = this.streetMounts
-      .map(m => ({ m, d: Math.hypot(m.x - px, m.z - pz) }))
-      .filter(e => e.d < 130)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 16);
-    const keepStreetIds = new Set(nearStreets.map(e => e.m.id));
-    for (const [id, group] of this.activeStreetSigns) {
-      if (!keepStreetIds.has(id)) group.visible = false;
-    }
-    for (const { m } of nearStreets) {
+    while(this.pendingStreets.length){
+      const m=this.pendingStreets.pop()!;
       let group = this.activeStreetSigns.get(m.id);
       if (!group) {
         group = new THREE.Group();
@@ -1719,7 +1969,6 @@ export class ThreeRenderer {
         if (!tex) {
           tex = createStreetSignTexture(m.name, m.isAvenue);
           this.streetSignTexCache.set(texKey, tex);
-          this.disposables.push(tex);
         }
 
         const postMat = new THREE.MeshStandardMaterial({ color: 0x263138, roughness: 0.45, metalness: 0.75 });
@@ -1733,7 +1982,8 @@ export class ThreeRenderer {
         const postGeo = new THREE.CylinderGeometry(0.045, 0.055, 2.95, 8);
         const plateGeo = new THREE.BoxGeometry(1.15, 0.34, 0.05);
         const faceGeo = new THREE.PlaneGeometry(1.12, 0.32);
-        this.disposables.push(postMat, faceMat, postGeo, plateGeo, faceGeo);
+        group.userData.streetKey = texKey;
+        group.userData.resources = [postMat, faceMat, postGeo, plateGeo, faceGeo];
 
         const post = new THREE.Mesh(postGeo, postMat);
         post.position.y = 1.475;
@@ -1755,6 +2005,7 @@ export class ThreeRenderer {
 
         this.scene.add(group);
         this.activeStreetSigns.set(m.id, group);
+        break;
       }
       group.visible = true;
     }
@@ -1851,6 +2102,15 @@ export class ThreeRenderer {
       }
     }
 
+    // Dedicated models have their own signs, but still need selectable labels.
+    for(const p of sharedSpatial(this.mapData).places.query(px,pz,240)){
+      const height=p.id===6723756864?12:p.id===4937090319?3.5:p.id===207891035?13:0;
+      if(!height)continue;
+      const d=Math.hypot(p.x-px,p.z-pz);
+      if(d<240)candidates.push({key:'poi-'+p.id,name:p.name,badge:p.type==='mall'?'AVM':'ANIT',
+        kind:p.type==='mall'?'shop':'park',wx:p.x,wy:height,wz:p.z,distance:Math.round(d),
+        priority:95-d*.25,poiId:p.id});
+    }
     // Real nearby OSM shops, cafes, museums, parks (within 95m)
     for (const m of this.shopMounts) {
       const d = Math.hypot(m.x - px, m.z - pz);
@@ -1938,7 +2198,7 @@ export class ThreeRenderer {
       if (seen.has(cell)) return false;
       if (this.blockedBuilding(x, z, 1.25, data.buildings)) return false;
       if (this.inWater(x, z, 0.9, data)) return false;
-      if (data.roads.some(r => !['pedestrian', 'footway', 'path', 'cycleway'].includes(r.type) && nearPath([x, z], r.points) < r.width / 2 + 0.7)) {
+      if (sharedSpatial(data).roads.query(x,z,.7).some(s => !['pedestrian','footway','path','cycleway'].includes(s.road.type) && segmentDistance([x,z],s.a,s.b)<s.road.width/2+.7)) {
         return false;
       }
       seen.add(cell);
@@ -2727,12 +2987,27 @@ export class ThreeRenderer {
     const key=gate.index+'/'+gate.total;if(key!==this.raceGateKey){this.raceGateKey=key;const canvas=this.raceGateTexture!.image as HTMLCanvasElement,g=canvas.getContext('2d')!;g.clearRect(0,0,256,96);g.fillStyle='#102336e8';g.fillRect(0,0,256,96);g.strokeStyle='#ffce58';g.lineWidth=5;g.strokeRect(3,3,250,90);g.fillStyle='#ffdf8d';g.textAlign='center';g.font='bold 51px Arial';g.fillText(key,128,66);this.raceGateTexture!.needsUpdate=true;}
   }
 
+  private localWorldHidden = false;
+  /** Photorealistic tiles replace the OSM scenery; drawing both makes them intersect. */
+  private applyGoogleOverlay() {
+    if (this.googleTiles?.group.visible) {
+      this.localWorldHidden = true;
+      for (const { object } of this.staticCells) object.visible = false;
+      for (const group of this.activeShopSigns.values()) group.visible = false;
+      for (const group of this.activeStreetSigns.values()) group.visible = false;
+    } else if (this.localWorldHidden) {
+      this.localWorldHidden = false;
+      for (const cell of this.staticCells) cell.object.visible = cell.visible !== false;
+      this.signRefreshPos = [1e9, 1e9];
+    }
+  }
+
   render(state: RenderFrameState) {
     const canvas = this.renderer.domElement;
     const now=performance.now();if(this.frameAt){const sample=Math.min(100,Math.max(0,now-this.frameAt));this.frameMs=this.frameMs*.9+sample*.1;}this.frameAt=now;
-    if(now-this.autoAt>1100){if(this.frameMs>23)this.resolutionScale=Math.max(.48,this.resolutionScale-.09);else if(this.frameMs<16.2)this.resolutionScale=Math.min(.88,this.resolutionScale+.012);this.autoAt=now;}
+    if(now-this.autoAt>650){if(this.frameMs>23)this.resolutionScale=Math.max(.56,this.resolutionScale-.075);else if(this.frameMs<17.5)this.resolutionScale=Math.min(.92,this.resolutionScale+.012);this.autoAt=now;}
     const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
-    const qualityDpr=mobile?[.48,.62,.76][state.quality]||.62:[.65,.9,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.9;
+    const qualityDpr=mobile?[.68,.82,.98][state.quality]||.82:[.72,.84,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.84;
     const dpr = qualityDpr*this.resolutionScale;
     const w = Math.max(1, canvas.clientWidth || 1280);
     const h = Math.max(1, canvas.clientHeight || 720);
@@ -2766,6 +3041,7 @@ export class ThreeRenderer {
     // Camera
     this.camera.position.set(state.eye[0], state.eye[1], state.eye[2]);
     this.camera.lookAt(state.target[0], state.target[1], state.target[2]);
+    if (this.googleTiles) this.updateGoogle(now,state.playerX,state.playerZ);
 
     // Keep sky dome centered on camera & advance sky cloud drift
     this.skyDome.position.copy(this.camera.position);
@@ -2780,7 +3056,9 @@ export class ThreeRenderer {
 
     // Stream high-res street-facing 3D shop signboards, Turkish street signs & animated taste-stop crowds
     const moved=Math.hypot(state.playerX-this.signRefreshPos[0],state.playerZ-this.signRefreshPos[1]);
-    if(moved>0.22){this.updateNearbySignage(state.playerX, state.playerZ);this.tasteStops?.update(state.clock, state.playerX, state.playerZ);}
+    if(moved>7)this.updateNearbySignage(state.playerX, state.playerZ);
+    this.streamSigns();
+    if(this.tasteStops&&now-this.tasteStopUpdateAt>120){this.tasteStops.update(state.clock,state.playerX,state.playerZ);this.tasteStopUpdateAt=now;}
 
     // Texel-snapped directional sun shadow frustum following the player
     const snap = 2.0;
@@ -2899,13 +3177,19 @@ export class ThreeRenderer {
     this.updateSnowLayer(this.snowNearPoints, this.snowNearBase, camX, camY, camZ, 34, 18, 3.1, 1.8, 0.7, state.clock);
     this.updateSnowLayer(this.snowFarPoints, this.snowFarBase, camX, camY, camZ, 76, 28, 2.4, 1.4, 0.5, state.clock);
 
+    if (this.googleTiles || this.localWorldHidden) this.applyGoogleOverlay();
     this.renderer.render(this.scene, this.camera);
     this.performanceStats={fps:Math.round(1000/Math.max(1,this.frameMs)),drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:Number(dpr.toFixed(2))};
   }
 
   dispose() {
     this.updateRouteMesh(null);
+    if (this.googleTiles) { this.scene.remove(this.googleTiles.group); this.googleTiles.dispose(); this.googleTiles = null; }
+    this.googleCredits?.remove(); this.googleCredits = null;
     this.tasteStops?.dispose();
+    for (const group of [...this.activeShopSigns.values(), ...this.activeStreetSigns.values()]) this.disposeSign(group);
+    this.activeShopSigns.clear();
+    this.activeStreetSigns.clear();
     this.textures.dispose();
     this.envRT.dispose();
     for (const d of this.disposables) d.dispose();

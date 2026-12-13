@@ -201,3 +201,4 @@
   }
   .winter .mobile-actions button{width:55px}
 }
+.winter .mobile-controls .mobile-actions button.is-active{background:#e16728;color:#fff;border-color:#ffe2b7;box-shadow:0 0 14px #f69a4a88}
