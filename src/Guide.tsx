@@ -14,6 +14,7 @@ type Props = {
 };
 
 export default function Guide({ state, focusId, onClose, onRoute, onGo }: Props) {
+  const [detail,setDetail]=useState(!!focusId);
   const [category, setCategory] = useState<'Tümü' | GuideCategory>('Tümü');
   const [selected, setSelected] = useState<GuideStop>(guideStops[0]);
   const [routeError, setRouteError] = useState('');
@@ -72,7 +73,7 @@ export default function Guide({ state, focusId, onClose, onRoute, onGo }: Props)
           </div>
         </header>
 
-        <div className="guide-body">
+        <div className="guide-body" data-detail={detail}>
           <aside className="guide-sidebar">
             <div className="guide-tabs">
               {(['Tümü', 'Lezzet', 'Tatlı & Kafe', 'Gezi'] as const).map(tab => (
@@ -93,7 +94,7 @@ export default function Guide({ state, focusId, onClose, onRoute, onGo }: Props)
                     key={stop.id}
                     className={selected.id === stop.id ? 'selected' : ''}
                     onClick={() => {
-                      setSelected(stop);
+                      setSelected(stop);setDetail(true);
                       setRouteError('');
                     }}
                   >
@@ -111,7 +112,7 @@ export default function Guide({ state, focusId, onClose, onRoute, onGo }: Props)
             </div>
           </aside>
 
-          <article className="guide-detail">
+          <article key={selected.id} className="guide-detail"><button className="list-back" onClick={()=>setDetail(false)}>← Duraklara dön</button>
             <div className="guide-meta">
               <span className="guide-tag" style={{ background: selected.bg, color: selected.accent }}>
                 ★ {selected.category.toLocaleUpperCase('tr')} · {selected.since}

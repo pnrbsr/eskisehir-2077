@@ -1,0 +1,196 @@
+.mobile-menu,.mobile-shortcuts,.mobile-help,.list-back{display:none}
+/* Use the visible viewport inside the safe area, including while searching. */
+@media (max-width:760px),(max-height:540px),(pointer:coarse){
+  .winter.game-shell{
+    --l:max(10px,env(safe-area-inset-left));--r:max(10px,env(safe-area-inset-right));
+    --t:max(10px,env(safe-area-inset-top));--b:max(18px,env(safe-area-inset-bottom));
+    --key:clamp(44px,12vw,56px);--pad:calc(var(--key)*2 + 6px);
+    height:100dvh;bottom:auto;-webkit-tap-highlight-color:transparent;
+  }
+  .winter .overlay{
+    inset:var(--visible-top,0px) 0 auto;height:var(--visible-height,100dvh);
+    padding:var(--t) var(--r) max(10px,env(safe-area-inset-bottom)) var(--l);
+    display:flex;align-items:center;justify-content:center;overflow:hidden;
+    backdrop-filter:none;background:#0c223c99;overscroll-behavior:none;
+  }
+  .winter .overlay>:is(.panel,.activities-panel,.exploration,.guide-modal){
+    width:min(100%,720px);max-width:100%;min-width:0;max-height:100%;margin:0;
+    border-radius:16px;animation:none;transform:none;overflow-wrap:anywhere;
+    overscroll-behavior:contain;touch-action:pan-y pinch-zoom;
+  }
+  .winter .overlay>:is(.panel,.activities-panel){
+    overflow:auto;padding:18px;scroll-padding-block:48px 18px;
+  }
+  .winter .overlay .panel-close{
+    position:sticky;top:0;float:right;align-self:flex-end;flex:none;right:auto;
+    width:44px;height:44px;margin:-10px -10px 0 5px;padding:0;z-index:5;
+    background:#15394c;color:white!important;border:1px solid #91bacc66;border-radius:50%;
+    display:grid;place-items:center;line-height:1;box-shadow:0 3px 12px #04141a26;
+  }
+  .winter .overlay .panel-eyebrow{font-size:10px;line-height:1.4;letter-spacing:1px}
+  .winter .overlay h2{font-size:clamp(21px,5vw,28px);margin:6px 0 12px;line-height:1.1}
+  .winter .overlay p,.winter .overlay .map-facts,.winter .overlay .load-facts{
+    font-size:13px;line-height:1.5;letter-spacing:normal
+  }
+  .winter .overlay small,.winter .overlay .legend{font-size:11px;line-height:1.4}
+  .winter .overlay .legend,.winter .overlay .load-facts{flex-wrap:wrap;gap:10px}
+  .winter .overlay button:not(.panel-close){min-height:44px;font-size:13px!important;letter-spacing:0;white-space:normal;line-height:1.3}
+  .winter .overlay .settings,.mobile-shortcuts{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0;clear:both;
+  }
+  .winter .overlay .settings button,.mobile-shortcuts button,.winter button.list-back{
+    padding:10px 8px;border:1px solid #8eacbd60;border-radius:9px;
+  }
+  .mobile-shortcuts button{color:#10384b;background:#e7f4f5;font-weight:700}
+  .mobile-shortcuts button:nth-child(3){background:#ffcf7d}
+  .winter .mobile-help{display:block}
+  .winter .guide-grid,.winter .desktop-help,.winter .controls,.winter .top-buttons,
+  .winter .player-mode,.winter .weather,.winter .edition,.winter .map-key,
+  .winter .city-actions>button:not(.call-car),.winter .city-actions kbd{display:none}
+  .winter .full-map{height:clamp(150px,44dvh,420px);min-height:0;clear:both}
+  .winter .activity-options{clear:both;gap:10px;margin-top:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .winter .activity-options article{padding:14px;min-width:0}
+  .winter .activity-options p{min-height:0}
+  .winter .activity-options h3{font-size:20px;margin:10px 0}
+  .winter .activity-panel-footer{font-size:12px;line-height:1.5;display:grid;gap:8px}
+  .winter .activity-panel-footer button{margin:0}
+  /* The list and detail share one scroll region per screen. */
+  .winter .overlay>:is(.exploration,.guide-modal){height:100%;overflow:hidden;display:flex;flex-direction:column}
+  .winter :is(.exploration,.guide-modal) .panel-close{position:absolute;top:8px;right:8px;margin:0}
+  .winter :is(.guide-heading,.exploration-heading){padding:12px 58px 10px 14px;gap:6px;flex:none;min-height:60px}
+  .winter :is(.guide-heading,.exploration-heading) h2{margin:4px 0;font-size:21px}
+  .winter :is(.guide-passport,.discovery-score){min-width:0;flex:none;margin:0}
+  .winter :is(.guide-passport,.discovery-score) b{font-size:16px}
+  .winter :is(.guide-passport,.discovery-score) small{display:none}
+  .winter :is(.guide-body,.exploration-body){display:block;flex:1;min-height:0;overflow:hidden}
+  .winter :is(.guide-sidebar,.exploration-list,.guide-detail,.place-detail){
+    height:100%;max-height:none;overflow:auto;padding:12px 14px 22px;
+    display:block;border:none;overscroll-behavior:contain;
+  }
+  .winter [data-detail="true"]>:is(.guide-sidebar,.exploration-list),
+  .winter [data-detail="false"]>:is(.guide-detail,.place-detail){display:none}
+  .winter button.list-back{display:block;background:#e0edf1;color:#144456;margin-bottom:10px;font-weight:700}
+  .winter .exploration-list input{font-size:16px;min-height:44px;border-radius:8px}
+  .winter :is(.guide-tabs,.place-categories){display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 10px}
+  .winter :is(.guide-tabs,.place-categories) button{flex:1 0 auto;padding:6px 8px;border-radius:7px}
+  .winter :is(.guide-list,.place-results){max-height:none;min-height:0;overflow:visible}
+  .winter :is(.guide-list,.place-results) button{gap:8px;padding:12px 6px}
+  .winter :is(.guide-list,.place-results) strong{font-size:15px}
+  .winter :is(.guide-list,.place-results) button span:nth-child(2){min-width:0}
+  .winter :is(.guide-detail,.place-detail) h3{font-size:24px}
+  .winter :is(.guide-meta,.place-type,.place-links,.exploration-source){flex-wrap:wrap;gap:6px}
+  .winter .place-detail dl>div{display:block}
+  .winter .place-detail dd{margin:4px 0 0;font-size:14px}
+  .winter .place-links a{display:inline-flex;align-items:center;min-height:44px}
+  .winter .guide-actions{grid-template-columns:1fr}
+  .winter .exploration-source{flex:none;font-size:10px;padding:8px 14px}
+  .winter .game-title{left:var(--l);top:var(--t);max-width:calc(100% - 125px);padding:0 0 0 7px}
+  .winter .game-title h1{font-size:21px;line-height:24px}
+  .winter .game-title .district{font-size:9px;letter-spacing:.3px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .winter .top-right{right:var(--r);top:var(--t);width:clamp(84px,21vw,118px)}
+  .winter .mobile-menu,.winter .city-actions{position:absolute;top:calc(var(--t) + 50px);left:var(--l);display:flex;z-index:8}
+  .winter .mobile-menu,.winter .city-actions>.call-car{
+    border:1px solid #ffffff63;align-items:center;justify-content:center;min-height:44px;
+    border-radius:12px;padding:6px 10px;font:700 13px system-ui;letter-spacing:0;
+  }
+  .winter .mobile-menu{background:#15394cf5;color:white;width:78px}
+  .winter .city-actions{left:calc(var(--l) + 84px)}
+  .winter .city-actions>.call-car{width:clamp(100px,calc(100vw - 202px),148px);font-size:11px;line-height:1.25}
+  .winter .city-actions:empty,.winter.reels-mode .mobile-menu,.winter.modal-open .mobile-menu{display:none}
+  .winter .mobile-controls{
+    display:flex;position:absolute;left:var(--l);right:var(--r);bottom:var(--b);
+    align-items:flex-end;justify-content:space-between;z-index:10;pointer-events:none;
+    user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  }
+  .winter .dpad{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .winter .dpad>div{display:flex;gap:6px}
+  .winter .mobile-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;align-self:end}
+  .winter .mobile-controls button{
+    width:var(--key);height:var(--key);padding:0;border-radius:16px;pointer-events:auto;
+    touch-action:none;border:1px solid #ffffff7a;box-shadow:0 3px 12px #10253933;
+    background:#113143d9;color:white;font:600 22px system-ui;
+  }
+  .winter .mobile-actions button{font-size:12px;width:clamp(56px,16vw,78px)}
+  .winter .mobile-actions button:nth-child(2){background:#ffc263;color:#1b3444}
+  .winter .mobile-controls button:active{background:#e16728;color:white;transform:scale(.94)}
+  .winter .mission-card{
+    left:var(--l);bottom:calc(var(--b) + var(--pad) + 10px);padding:7px 9px;
+    width:min(60vw,310px);min-width:0;max-width:none;border-radius:6px;background:#f7fbf9e8;
+  }
+  .winter .mission-card :is(p,.mission-track),.winter .speedometer :is(.speed-bars,small){display:none}
+  .winter .mission-card .mission-label{font-size:9px;letter-spacing:1px}
+  .winter .mission-card h2{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px;line-height:18px;margin:3px 0 0}
+  .winter .mission-card h2 span{font-size:12px}
+  .winter .destination-card button{min-height:38px;margin:0;font-size:11px}
+  .winter .speedometer{bottom:calc(var(--b) + var(--pad) + 10px);right:var(--r);width:auto;background:#f7fbf9e8;padding:5px 10px;border-radius:9px}
+  .winter .speedometer>strong{font-size:26px}
+  .winter .speedometer>span{font-size:10px}
+  .winter :is(.interaction,.interact-mission,.nearby-place,.tram-hud){
+    bottom:calc(var(--b) + var(--pad) + 76px);max-width:90vw;min-width:0;
+    font-size:12px!important;min-height:44px;white-space:normal;letter-spacing:0;
+  }
+  .winter :is(.interaction,.interact-mission,.nearby-place){width:max-content}
+  .winter :is(.interaction,.interact-mission,.nearby-place,.tram-hud) kbd,.winter .tram-hud>small{display:none}
+  .winter:has(.destination-card) :is(.interaction,.nearby-place){bottom:calc(var(--b) + var(--pad) + 110px)}
+  .winter:has(.tram-hud,.interact-mission) .mission-card,.winter:has(.interact-mission) .interaction{display:none}
+  .winter .tram-hud{bottom:calc(var(--b) + var(--pad) + 8px);width:min(94%,430px)}
+  .winter .tram-hud-stop{display:flex;flex-direction:row;align-items:center;gap:6px;padding:6px 10px}
+  .winter .tram-hud-stop strong{font-size:11px;overflow-wrap:anywhere}
+  .winter .tram-hud-stop button{min-height:44px;white-space:normal;letter-spacing:0;justify-content:center}
+  .winter .notice{top:calc(var(--t) + 124px);max-width:90%;width:max-content;letter-spacing:0;font-size:12px;pointer-events:none}
+  .winter .welcome{top:calc(var(--t) + 126px);width:min(90%,390px);padding:14px 38px 14px 15px;background:#f6fafaf0;border-radius:12px}
+  .winter .welcome button{height:44px;width:44px;right:0}
+  .winter .welcome p{margin:5px;font-size:19px}
+  .winter .welcome small.mobile-help{font-size:13px;line-height:1.4}
+  .winter:has(.notice) .welcome,.winter.activity-running :is(.welcome,.game-title,.notice,.mobile-menu){display:none}
+  .winter .world-label{max-width:37vw}
+  .winter .drive-pad .dpad{display:grid;grid-template-columns:repeat(2,1fr)}
+  .winter .drive-pad .dpad button{width:clamp(56px,16vw,78px)}
+  .winter .drive-pad .dpad button:nth-child(-n+2){font-size:12px}
+  .winter .drive-pad .mobile-actions button:nth-child(3){background:#147265ed}
+  .winter .drive-pad .mobile-actions button:nth-child(4){background:#a33a29ee}
+  .winter.modal-open :is(.city-actions,.top-right,.game-title,.world-labels,.notice){visibility:hidden}
+  .winter .activity-hud{
+    left:var(--l);right:auto;top:var(--t);bottom:auto;max-width:none;width:min(310px,calc(100% - 124px));
+    padding:8px 10px;border-radius:9px;max-height:calc(100dvh - var(--pad) - var(--b) - var(--t) - 10px);overflow:auto;
+  }
+  .winter .activity-hud-top,.winter .activity-progress-label,.winter .activity-damage{font-size:10px;letter-spacing:0;gap:5px}
+  .winter .activity-timer{font-size:23px;margin:5px 0;letter-spacing:0}
+  .winter .activity-hud:not(.result)>p{display:none}
+  .winter .activity-track{margin:4px 0}
+  .winter .activity-hud-buttons{gap:4px;margin:4px 0 0}
+  .winter .activity-hud-buttons button{min-height:40px;font-size:10px;letter-spacing:0;color:#ffe7b3}
+  .winter .activity-hud.result{width:min(90%,380px)}
+  .winter .attribution{bottom:2px;left:var(--l);font-size:8px}
+}
+@media (max-height:540px){
+  .winter.game-shell{--key:44px;--b:max(12px,env(safe-area-inset-bottom))}
+  .winter .welcome,.winter .game-title,.winter .world-labels,.winter .mission-card:not(.destination-card){display:none}
+  .winter .mobile-menu,.winter .city-actions{top:var(--t)}
+  .winter .top-right{width:80px}
+  .winter .notice{top:calc(var(--t) + 52px);padding:6px 10px;max-width:62vw}
+  .winter .mobile-actions button{width:60px}
+  .winter .speedometer{bottom:auto;top:calc(var(--t) + 84px)}
+  .winter .destination-card{bottom:auto;top:calc(var(--t) + 54px);width:180px}
+  .winter :is(.interaction,.nearby-place,.interact-mission,.tram-hud),.winter:has(.destination-card) :is(.interaction,.nearby-place){
+    bottom:var(--b);max-width:calc(100vw - var(--l) - var(--r) - 306px);padding:6px;max-height:40dvh;overflow:auto
+  }
+  .winter .tram-hud{padding:0}
+  .winter .tram-hud-stop{padding:4px}
+  .winter .activity-hud{width:225px}
+  .winter .activity-hud.result{width:min(65vw,390px)}
+  .winter .activity-options{display:grid}
+  .winter .overlay .exploration-source,.winter :is(.guide-heading,.exploration-heading) .panel-eyebrow{display:none}
+  .winter :is(.guide-heading,.exploration-heading){padding-block:6px}
+}
+@media(max-width:520px){
+  .winter .activity-options{display:flex;flex-direction:column}
+  .winter :is(.guide-passport,.discovery-score) span{display:none}
+  .winter .exploration-source span:last-child{display:none}
+}
+@media(max-width:480px) and (max-height:540px){
+  .winter :is(.interaction,.nearby-place,.interact-mission,.tram-hud),.winter:has(.destination-card) :is(.interaction,.nearby-place){
+    max-width:90%;bottom:calc(var(--b) + var(--pad) + 6px)
+  }
+  .winter .mobile-actions button{width:55px}
+}
