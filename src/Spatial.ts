@@ -16,20 +16,24 @@ function segmentBounds(s:Segment):Bounds{const r=s.width/2+.5;return [Math.min(s
 export class WorldSpatial{
   readonly monument:POI|undefined;
   readonly aliMemorial:POI|undefined;
-  buildings:SpatialGrid<Building>;roads:SpatialGrid<RoadSegment>;rivers:SpatialGrid<Segment>;waterEdges:SpatialGrid<Segment>;waters:SpatialGrid<P[]>;places:SpatialGrid<POI>;
+  buildings:SpatialGrid<Building>;roads:SpatialGrid<RoadSegment>;rivers:SpatialGrid<Segment>;waterEdges:SpatialGrid<Segment>;waters:SpatialGrid<P[]>;waterIslands:SpatialGrid<P[]>;places:SpatialGrid<POI>;
   constructor(readonly data:MapData){this.buildings=new SpatialGrid(data.buildings,b=>b.bounds);const roads:RoadSegment[]=[],rivers:Segment[]=[],waterEdges:Segment[]=[];
     this.monument=data.pois?.find(p=>p.id===6723756864);
     this.aliMemorial=data.pois?.find(p=>p.id===4937090319);
     for(const road of data.roads)for(let i=1;i<road.points.length;i++)roads.push({a:road.points[i-1],b:road.points[i],road});
     for(const river of data.rivers)for(let i=1;i<river.points.length;i++)rivers.push({a:river.points[i-1],b:river.points[i],width:river.width});
-    for(const poly of data.waters)for(let i=1;i<poly.length;i++)waterEdges.push({a:poly[i-1],b:poly[i],width:0});
-    this.roads=new SpatialGrid(roads,s=>segmentBounds({a:s.a,b:s.b,width:s.road.width+4}));this.rivers=new SpatialGrid(rivers,segmentBounds);this.waterEdges=new SpatialGrid(waterEdges,segmentBounds);this.waters=new SpatialGrid(data.waters,bounds);this.places=new SpatialGrid(data.pois,p=>[p.x,p.z,p.x,p.z]);}
+    for(const poly of [...data.waters,...(data.waterIslands??[])])for(let i=1;i<poly.length;i++)waterEdges.push({a:poly[i-1],b:poly[i],width:0});
+    this.roads=new SpatialGrid(roads,s=>segmentBounds({a:s.a,b:s.b,width:s.road.width+4}));this.rivers=new SpatialGrid(rivers,segmentBounds);this.waterEdges=new SpatialGrid(waterEdges,segmentBounds);this.waters=new SpatialGrid(data.waters,bounds);this.waterIslands=new SpatialGrid(data.waterIslands??[],bounds);this.places=new SpatialGrid(data.pois,p=>[p.x,p.z,p.x,p.z]);}
 blockedBuilding(x:number,z:number,r:number,minHeight=0){const {monument,aliMemorial}=this;if(aliMemorial&&minHeight<3&&Math.hypot(x-aliMemorial.x,z-aliMemorial.z)<1+r)return true;if(monument&&minHeight<10&&Math.hypot(x-monument.x,z-monument.z)<4.4+r)return true;for(const b of this.buildings.query(x,z,r)){if(b.height<=minHeight)continue;if(x<b.bounds[0]-r||x>b.bounds[2]+r||z<b.bounds[1]-r||z>b.bounds[3]+r)continue;if(inside([x,z],b.points)||nearPath([x,z],b.points)<r)return true;}return false;}
 staticCollides(x:number,z:number,r:number){const b=this.data.bounds;if(x<b[0]+2||x>b[2]-2||z<b[1]+2||z>b[3]-2)return true;if(this.blockedBuilding(x,z,r))return true;const index=this;
 if(index.bridgeAt(x,z,r))return false;
-if(index.waters.query(x,z).some(poly=>inside([x,z],poly)))return true;
-if(index.waterEdges.query(x,z,r).some(s=>segmentDistance([x,z],s.a,s.b)<r))return true;
-return index.rivers.query(x,z,r).some(s=>segmentDistance([x,z],s.a,s.b)<s.width/2+r);
+return index.inWater(x,z,r);
+}
+inWater(x:number,z:number,r:number){
+const onIsland=this.waterIslands.query(x,z).some(poly=>inside([x,z],poly));
+if(!onIsland&&this.waters.query(x,z).some(poly=>inside([x,z],poly)))return true;
+if(this.waterEdges.query(x,z,r).some(s=>segmentDistance([x,z],s.a,s.b)<r))return true;
+return !onIsland&&this.rivers.query(x,z,r).some(s=>segmentDistance([x,z],s.a,s.b)<s.width/2+r);
 }
   bridgeAt(x:number,z:number,radius=0){return this.roads.query(x,z,Math.max(0,radius)).some(s=>s.road.bridge&&segmentDistance([x,z],s.a,s.b)<s.road.width/2-radius*.3);}
   roadName(x:number,z:number){for(const radius of [25,75,180]){let name='',best=radius;for(const s of this.roads.query(x,z,radius)){if(!s.road.name)continue;const d=segmentDistance([x,z],s.a,s.b);if(d<best){best=d;name=s.road.name;}}if(name)return name;}return 'ESKİŞEHİR';}

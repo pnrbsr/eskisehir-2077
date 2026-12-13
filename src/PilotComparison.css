@@ -1,0 +1,25 @@
+.pilot-comparison {
+  width: min(820px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid #9baab0;
+  background: #f3f7f6;
+  color: #203843;
+  padding: 14px;
+}
+.pilot-heading,.pilot-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pilot-heading { justify-content: space-between }
+.pilot-heading h2 { margin: 0; font-size: clamp(17px, 3vw, 24px) }
+.pilot-comparison p { line-height: 1.4; margin: 7px 0 }
+.pilot-swatch { display:inline-block; width:12px; height:12px; background:#e8872b; border:1px solid #7b3a12 }
+.pilot-comparison canvas { display:block; width:100%; height:min(60dvh,570px); object-fit:contain; background:#e8eeeb }
+.pilot-controls { margin-top: 10px }
+.pilot-controls input { flex: 1; min-width: 80px }
+.pilot-comparison button { color:#203843; background:#fff; border:1px solid #9baab0; border-radius:5px; padding:7px 10px; cursor:pointer }
+.pilot-comparison button[aria-pressed=true] { background:#f8ce99; border-color:#936035 }

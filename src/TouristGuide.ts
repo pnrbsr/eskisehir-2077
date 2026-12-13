@@ -6,6 +6,7 @@ export interface GuideStop {
   sight?: {x:number;z:number;frontX:number;frontZ:number};
   id: string;
   poiId: number;
+  mapPoiId?: number;
   name: string;
   since: string;
   area: string;
@@ -48,6 +49,7 @@ export const guideStops: GuideStop[] = [
   {
     id: 'papagan',
     poiId: 990002,
+    mapPoiId: 4244682597,
     name: 'Papağan Çibörek',
     since: '1975',
     area: 'Köprübaşı · Yalbı Sk.',
@@ -55,8 +57,7 @@ export const guideStops: GuideStop[] = [
     specialty: 'Kırım Usulü Çıtır Çibörek',
     menuLine: 'SICAK ÇİBÖREK · DEMLİ ÇAY',
     tip: 'Köprübaşı’nın ara sokağında 1975’ten beri incecik açılıp anında kızartılan çibörek. Kışın buharı tüten porsiyon ve ince belli çay için kapıda kuyruk beklenir.',
-    lat: 39.7770,
-    lon: 30.5215,
+    ...geographic(-16.24,135.33),
     bg: '#692519',
     accent: '#f7c972',
     awningA: '#99321e',

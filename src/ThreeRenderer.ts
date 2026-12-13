@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import {buildLandmarks} from './CityLandmarks';
+import {gondolaPose,gondolaStations} from './Gondola';
+import type {GondolaStation} from './Gondola';
+import {venueIds} from './LocalPlaces';
 import { TilesRenderer } from '3d-tiles-renderer';
 import { GoogleCloudAuthPlugin, GLTFExtensionsPlugin, TileCompressionPlugin, UnloadTilesPlugin } from '3d-tiles-renderer/plugins';
 import { ReorientationPlugin } from '3d-tiles-renderer/three/plugins';
@@ -83,6 +86,10 @@ export interface RenderFrameState {
   playerYaw: number;
   actorYaw: number;
   playerMoving: boolean;
+  sledding?: boolean;
+  onGondola?: boolean;
+  gondolaTime?: number;
+  gondolaStationId?: number;
   showWoman: boolean;
   showCat: boolean;
   catPos: V3;
@@ -211,8 +218,19 @@ function earClip(poly: P[]): [P, P, P][] {
   return tris;
 }
 
-function addHorizontalPoly(b: GeoBuilder, poly: P[], y: number, uvScale: number, tint?: V3) {
-  for (const [p0, p1, p2] of earClip(poly)) {
+function addHorizontalPoly(b: GeoBuilder, poly: P[], y: number, uvScale: number, tint?: V3, holes: P[][] = []) {
+  let triangles = earClip(poly);
+  if (holes.length) {
+    const toContour = (ring: P[]) => buildingOutline(ring).slice(0,-1).map(([x,z])=>new THREE.Vector2(x,z));
+    const outer=toContour(poly), inner=holes.map(toContour);
+    const indices=THREE.ShapeUtils.triangulateShape(outer,inner);
+    const vertices=[...outer,...inner.flat()].map(({x,y}):P=>[x,y]);
+    triangles=indices.map(([a,b,c])=>{
+      const p=vertices[a],q=vertices[b],r=vertices[c];
+      return (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0])>=0?[p,q,r]:[p,r,q];
+    });
+  }
+  for (const [p0,p1,p2] of triangles) {
     // Winding in XZ for +Y normal (CCW when viewed from +Y): p0 -> p2 -> p1
     b.tri(
       [p0[0], y, p0[1]],
@@ -447,6 +465,9 @@ export class ThreeRenderer {
   tramGroup: THREE.Group;
   tramCars: { group: THREE.Group; frontLight: THREE.MeshStandardMaterial; backLight: THREE.MeshStandardMaterial }[] = [];
   woman: WomanInstance;
+  sled: THREE.Group;
+  gondolaStops:GondolaStation[]=[];
+  gondolaModels=new Map<number,{boat:THREE.Group;pier:THREE.Group}>();
   cat: THREE.Group;
   pedPool: PedInstance[] = [];
   missionBeacon: THREE.Group;
@@ -477,6 +498,7 @@ export class ThreeRenderer {
 
   constructor(canvas: HTMLCanvasElement, mapData: MapData, labels: string[], missionCoords: P[]) {
     this.mapData = mapData;
+    this.gondolaStops=gondolaStations(mapData);
     this.labels = labels;
 
     const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
@@ -577,7 +599,11 @@ export class ThreeRenderer {
     }
 
     // Precompute street-facing shop signboards & Turkish street name signposts across the entire map
-    this.shopMounts = computeShopMounts(mapData);
+    const modeledPoiIds = new Set(venueIds);
+    for (const stop of this.tasteStops?.placed ?? []) {
+      if (stop.facadePoiId !== undefined) modeledPoiIds.add(stop.facadePoiId);
+    }
+    this.shopMounts = computeShopMounts(mapData, modeledPoiIds);
     this.streetMounts = computeStreetSigns(mapData);
 
     // Dynamic entities
@@ -587,6 +613,9 @@ export class ThreeRenderer {
 
     this.woman = this.buildWoman();
     scene.add(this.woman.root);
+    this.sled = this.buildSled();
+    scene.add(this.sled);
+    if(this.gondolaStops.length)this.buildGondolaModels();
 
     this.cat = this.buildCat();
     this.cat.visible = false;
@@ -827,9 +856,9 @@ export class ThreeRenderer {
   }
 
   private inWater(x: number, z: number, pad: number, data: MapData) {
-    const index=sharedSpatial(data);if(index.waters.query(x,z).some(poly=>inside([x,z],poly)))return true;
-    if(index.waterEdges.query(x,z,pad).some(s=>segmentDistance([x,z],s.a,s.b)<pad))return true;
-    return index.rivers.query(x,z,pad).some(s=>segmentDistance([x,z],s.a,s.b)<s.width/2+pad);
+    return sharedSpatial(data).inWater(x,z,pad);
+
+
   }
 
   private buildStaticWorld(data: MapData, missionCoords: P[]) {
@@ -932,7 +961,8 @@ export class ThreeRenderer {
 
     const waterIndex=sharedSpatial(data).waters;
     for (const water of data.waters) {
-      addHorizontalPoly(waterB, water, waterY, 14);
+      const holes=(data.waterIslands??[]).filter(ring=>inside(ring[0],water));
+      addHorizontalPoly(waterB, water, waterY, 14, undefined, holes);
       const outline = buildingOutline(water);
       for (let i = 1; i < outline.length; i++) {
         const a = outline[i - 1];
@@ -1045,9 +1075,13 @@ export class ThreeRenderer {
 
     // 4. Roads, Raised Sidewalks with Curbs, Cobblestone Plazas & Bridges
     const asphaltB = new GeoBuilder();
+    const threeLaneAsphaltB = new GeoBuilder();
+    const museumCyclewayB = new GeoBuilder();
     const pavingB = new GeoBuilder();
     const sidewalkB = new GeoBuilder();
     const curbB = new GeoBuilder();
+    const crossingB = new GeoBuilder();
+    const museumBoulevard = data.roads.filter(road=>[274650363,372823946].includes(road.id));
     const bridgeRailMatrices: THREE.Matrix4[] = [];
     const bridgePostMatrices: THREE.Matrix4[] = [];
 
@@ -1083,9 +1117,21 @@ export class ThreeRenderer {
       addFittedRibbon(sidewalkB, line, road.width, pedestrian ? 0.3 : 1.4, baseY - 0.012, 2, 5, road.bridge ? 0.45 : 0.09, pedestrian ? undefined : curbB);
 
       if (pedestrian) {
-        addFittedRibbon(pavingB, line, road.width, 0, baseY + 0.02, Math.max(1, Math.round(road.width / 2.2)), 4.5);
+        const isMuseumCycleway=[1155364589,1155364591].includes(road.id);
+        addFittedRibbon(isMuseumCycleway?museumCyclewayB:pavingB, line, road.width, 0, baseY + 0.02, Math.max(1, Math.round(road.width / 2.2)), 4.5);
+        if(road.tags['crossing:markings']==='zebra' && road.points.some(p=>distance(p,[-504,1235])<140)){
+          const crossingLength=length(road.points);
+          for(let offset=.42;offset<crossingLength-.42;offset+=.82){
+            const a=sample(road.points,offset-.22), b=sample(road.points,offset+.22);
+            const p:P=[(a.x+b.x)/2,(a.z+b.z)/2];
+            if(museumBoulevard.some(lane=>nearPath(p,lane.points)<lane.width/2-.3)){
+              addRoadRibbon(crossingB,[[a.x,a.z],[b.x,b.z]],3,.087,1,1);
+            }
+          }
+        }
       } else {
-        addFittedRibbon(asphaltB, line, road.width, 0, baseY + 0.022, 1, 12);
+        const threeLane=road.tags.oneway==='yes'&&road.tags.lanes==='3';
+        addFittedRibbon(threeLane?threeLaneAsphaltB:asphaltB, line, road.width, 0, baseY + 0.022, 1, 12);
       }
 
       if (road.bridge) {
@@ -1126,6 +1172,9 @@ export class ThreeRenderer {
       }
     }
 
+    const crossingMat = new THREE.MeshStandardMaterial({color:0xede9db,roughness:.9});
+    this.disposables.push(crossingMat);
+    if(crossingB.pos.length)this.addMesh(crossingB.toGeometry(),crossingMat,false,true);
     const asphaltMat = new THREE.MeshStandardMaterial({
       map: this.textures.asphaltMap,
       roughnessMap: this.textures.asphaltRoughness,
@@ -1150,6 +1199,17 @@ export class ThreeRenderer {
     });
     this.disposables.push(asphaltMat, pavingMat, sidewalkMat, curbMat);
     this.addMesh(asphaltB.toGeometry(), asphaltMat, false, true);
+    if(threeLaneAsphaltB.pos.length){
+      const threeLaneMat=asphaltMat.clone();
+      threeLaneMat.map=this.textures.threeLaneAsphaltMap;
+      this.disposables.push(threeLaneMat);
+      this.addMesh(threeLaneAsphaltB.toGeometry(),threeLaneMat,false,true);
+    }
+    if(museumCyclewayB.pos.length){
+      const cyclewayMat=new THREE.MeshStandardMaterial({color:0x668c91,roughness:.9});
+      this.disposables.push(cyclewayMat);
+      this.addMesh(museumCyclewayB.toGeometry(),cyclewayMat,false,true);
+    }
     this.addMesh(pavingB.toGeometry(), pavingMat, false, true);
     this.addMesh(sidewalkB.toGeometry(), sidewalkMat, false, true);
     this.addMesh(curbB.toGeometry(), curbMat, true, true);
@@ -1757,6 +1817,7 @@ export class ThreeRenderer {
   }
 
   private buildPorsukWaterfront(data: MapData) {
+
     const railMatrices: THREE.Matrix4[] = [];
     const postMatrices: THREE.Matrix4[] = [];
     const globeMatrices: THREE.Matrix4[] = [];
@@ -1781,6 +1842,7 @@ export class ThreeRenderer {
         for (const side of [-1, 1]) {
           const lx = p.x + Math.cos(p.yaw) * off * side;
           const lz = p.z + Math.sin(p.yaw) * off * side;
+          if(this.gondolaStops.some(station=>Math.hypot(lx-station.dock[0],lz-station.dock[1])<8))continue;
           if (this.blockedBuilding(lx, lz, 0.4, data.buildings)) continue;
           // Vintage Porsuk globe lamp pole
           dummy.position.set(lx, 1.85, lz);
@@ -1806,6 +1868,7 @@ export class ThreeRenderer {
           const bOff = (river.width / 2 - 2.2) * (this.boats.length % 2 ? 1 : -1);
           const bx = p.x + Math.cos(p.yaw) * bOff;
           const bz = p.z + Math.sin(p.yaw) * bOff;
+          if(this.gondolaStops.some(station=>nearPath([bx,bz],station.route)<6))continue;
           const boat = new THREE.Group();
           boat.position.set(bx, -0.44, bz);
           boat.rotation.y = -p.yaw;
@@ -2725,6 +2788,86 @@ export class ThreeRenderer {
     }
   }
 
+  private buildGondolaModels() {
+    const boat=new THREE.Group();
+    const hull=new THREE.MeshStandardMaterial({color:0x262324,roughness:.46,metalness:.12});
+    const timber=new THREE.MeshStandardMaterial({color:0x785035,roughness:.82});
+    const cushion=new THREE.MeshStandardMaterial({color:0xa6283c,roughness:.9});
+    const brass=new THREE.MeshStandardMaterial({color:0xc99844,roughness:.32,metalness:.64});
+    const shape=new THREE.Shape();
+    shape.moveTo(0,-2.65);
+    shape.bezierCurveTo(.44,-2.15,.79,-1.34,.79,0);
+    shape.bezierCurveTo(.79,1.45,.40,2.10,0,2.53);
+    shape.bezierCurveTo(-.48,2.05,-.79,1.38,-.79,0);
+    shape.bezierCurveTo(-.79,-1.34,-.44,-2.15,0,-2.65);
+    const shell=new THREE.ExtrudeGeometry(shape,{depth:.32,bevelEnabled:true,bevelThickness:.065,bevelSize:.025,bevelSegments:1,curveSegments:4,steps:1});
+    shell.rotateX(Math.PI/2);
+    const body=new THREE.Mesh(shell,hull);
+    body.position.y=.31;
+    boat.add(body);
+    const cube=new THREE.BoxGeometry(1,1,1);
+    this.disposables.push(hull,timber,cushion,brass,shell,cube);
+    const box=(parent:THREE.Group,mat:THREE.Material,x:number,y:number,z:number,w:number,h:number,d:number)=>{
+      const mesh=new THREE.Mesh(cube,mat);
+      mesh.position.set(x,y,z);mesh.scale.set(w,h,d);
+      parent.add(mesh);
+      return mesh;
+    };
+    box(boat,timber,0,.39,.03,1.20,.075,3.10);
+    box(boat,cushion,0,.48,.20,1.03,.13,.56);
+    box(boat,cushion,0,.69,.49,1.03,.40,.11);
+    box(boat,timber,0,.50,-1.2,.98,.10,.21);
+    box(boat,timber,0,.51,1.43,.95,.10,.25);
+    for(const side of [-1,1]){
+      box(boat,brass,side*.72,.39,0,.035,.035,2.15);
+      box(boat,timber,side*.72,.46,.05,.09,.16,2.22);
+    }
+    box(boat,brass,0,.55,-2.15,.09,.46,.12).rotation.x=-.43;
+    box(boat,timber,.89,.56,1.08,.06,.08,2.7).rotation.y=.20;
+
+    for(const station of this.gondolaStops){
+      const idle=gondolaPose(0,station), model=boat.clone();
+      model.position.set(idle.x,.045,idle.z);
+      model.rotation.y=-idle.yaw;
+      const [x,z]=station.dock;
+      const mooring=new THREE.Group();
+      const angle=Math.atan2(idle.x-x,idle.z-z);
+      const reach=Math.max(1.5,Math.hypot(idle.x-x,idle.z-z)-1.0);
+      mooring.position.set(x,.025,z);
+      mooring.rotation.y=angle;
+      box(mooring,timber,0,.075,reach/2,1.8,.15,reach);
+      for(let i=.25;i<reach;i+=.42)box(mooring,hull,0,.154,i,1.8,.012,.028);
+      for(const side of [-.9,.9])box(mooring,hull,side,.25,reach-.28,.11,.56,.11);
+      this.gondolaModels.set(station.id,{boat:model,pier:mooring});
+      this.scene.add(model,mooring);
+    }
+  }
+
+  private buildSled(): THREE.Group {
+    const root = new THREE.Group();
+    const timber = new THREE.MeshStandardMaterial({color:0x923528,roughness:.74});
+    const seat = new THREE.MeshStandardMaterial({color:0xce7242,roughness:.68});
+    const metal = new THREE.MeshStandardMaterial({color:0x3c5561,roughness:.3,metalness:.55});
+    const cube = new THREE.BoxGeometry(1,1,1);
+    this.disposables.push(cube,timber,seat,metal);
+    const part=(mat:THREE.Material,x:number,y:number,z:number,w:number,h:number,d:number,angle=0)=>{
+      const mesh=new THREE.Mesh(cube,mat);
+      mesh.position.set(x,y,z);
+      mesh.scale.set(w,h,d);
+      mesh.rotation.x=angle;
+      root.add(mesh);
+    };
+    for(const x of [-.34,.34]){
+      part(metal,x,.068,.12,.10,.08,1.35);
+      part(metal,x,.14,-.62,.10,.08,.31,.45);
+      part(timber,x,.22,.14,.10,.25,1.16);
+    }
+    for(let i=0;i<5;i++)part(i%2?timber:seat,0,.34,.49-i*.21,.79,.085,.18);
+    part(timber,0,.31,-.56,.84,.085,.12);
+    root.visible=false;
+    return root;
+  }
+
   private buildWoman(): WomanInstance {
     const root = new THREE.Group();
     const coatMat = new THREE.MeshStandardMaterial({ color: 0x6b223b, roughness: 0.78 });
@@ -3125,16 +3268,35 @@ export class ThreeRenderer {
     }
 
     // Update player woman avatar
+    this.sled.visible = !!state.sledding && state.showWoman;
+    if (this.sled.visible){
+      this.sled.position.set(state.playerX,state.playerY,state.playerZ);
+      this.sled.rotation.y=-state.actorYaw;
+    }
+    let passengerHeight=0;
+    for(const station of this.gondolaStops){
+      const model=this.gondolaModels.get(station.id)!;
+      const active=state.gondolaStationId===station.id;
+      const visible=active||Math.hypot(state.playerX-station.dock[0],state.playerZ-station.dock[1])<190;
+      model.boat.visible=model.pier.visible=visible;
+      if(!visible)continue;
+      const p=gondolaPose(active?state.gondolaTime:0,station);
+      model.boat.position.set(p.x,.048+Math.sin(state.clock*1.7)*.026,p.z);
+      model.boat.rotation.y=-p.yaw;
+      if(active)passengerHeight=model.boat.position.y;
+    }
     this.woman.root.visible = state.showWoman;
     if (state.showWoman) {
-      this.woman.root.position.set(state.playerX, state.playerY, state.playerZ);
+      const seated=state.sledding||state.onGondola;
+      this.woman.root.position.set(state.playerX,state.onGondola?passengerHeight-.13:state.playerY-(state.sledding?.34:0),state.playerZ);
       this.woman.root.rotation.y = -state.actorYaw;
       const swing = state.playerMoving ? Math.sin(state.clock * 7.5) * 0.45 : 0;
-      this.woman.leftLeg.rotation.x = swing;
-      this.woman.rightLeg.rotation.x = -swing;
-      this.woman.leftArm.rotation.x = -swing * 0.7;
-      this.woman.rightArm.rotation.x = swing * 0.7;
-      this.woman.shadow.position.y = Math.max(-state.playerY + .105, -2.5);
+      this.woman.leftLeg.rotation.x = seated?1.44:swing;
+      this.woman.rightLeg.rotation.x = seated?1.44:-swing;
+      this.woman.leftArm.rotation.x = seated?.53:-swing*.7;
+      this.woman.rightArm.rotation.x = seated?.53:swing*.7;
+      this.woman.shadow.visible=!state.onGondola;
+      this.woman.shadow.position.y = Math.max(-this.woman.root.position.y + .105, -2.5);
     }
 
     // Update cat companion

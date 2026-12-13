@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {nearPath} from './MapData';
 import {venues,stairs,attached} from './LocalPlaces';
 import type {MapData} from './MapData';
 
@@ -250,6 +251,53 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
       box(hall,i*5,3.66,.42,3.8,.12,.14,0xd5ae78);
     }
     label(hall,'HALLER GENÇLİK MERKEZİ',12,1.45,5.52,.53,'#4b261c','#ffe2a0');
+    finish();
+  }
+  const archaeology = data.buildings.find(b=>b.id===273507558);
+  if(archaeology){
+    // Overlay the museum's white entrance frame on the boulevard-facing wing.
+    const facade=place(root,-505.4,0,1190.4,.069);
+    box(facade,0,3.12,.51,34,6.2,.45,0xe4e0d8);
+    box(facade,0,3.12,.77,29.2,4.75,.17,0x283d43);
+    for(let i=-4;i<=4;i++)box(facade,i*3.12,3.12,.91,.11,4.75,.15,0x5e7071);
+    for(const side of [-1,1])box(facade,side*16.4,3.4,1.24,1.2,6.8,2.15,0xeeeae0);
+    box(facade,0,6.45,1.24,34,1.1,2.15,0xeeeae0);
+    box(facade,0,1.66,1.02,4.4,3.3,.15,0x435458);
+    label(facade,'ETİ ARKEOLOJİ MÜZESİ',13,1.15,6.43,2.34,'#eae6dc','#453f39');
+    box(root,-503.7,.055,1203,21,.11,24,0xa69f91);
+    for(let x=-513;x<=-494;x+=2.4)box(root,x,.116,1203,.035,.013,23.9,0x817d75);
+    for(let z=1192;z<=1214;z+=2.4)box(root,-503.7,.117,z,20.9,.013,.035,0x817d75);
+    finish();
+  }
+  const westbound=data.roads.find(r=>r.id===274650363);
+  const eastbound=data.roads.find(r=>r.id===372823946);
+  if(westbound&&eastbound){
+    function roadZ(points:MapData['roads'][number]['points'],x:number){
+      for(let i=1;i<points.length;i++){
+        const [ax,az]=points[i-1], [bx,bz]=points[i];
+        if(ax!==bx && x>=Math.min(ax,bx)&&x<=Math.max(ax,bx))return az+(bz-az)*(x-ax)/(bx-ax);
+      }
+      return undefined;
+    }
+    const connections=data.roads.filter(r=>r!==westbound&&r!==eastbound&&nearPath([-540,1243],r.points)<140);
+    for(let x=-656;x<-440;x+=5){
+      const north=roadZ(westbound.points,x),south=roadZ(eastbound.points,x);
+      if(north===undefined||south===undefined)continue;
+      const z=(north+south)/2, width=south-north-(westbound.width+eastbound.width)/2-3.6;
+      if(width<2||connections.some(r=>nearPath([x,z],r.points)<r.width/2+4.5))continue;
+      box(root,x,.11,z,5,.22,width,0x8d9290);
+      box(root,x,.235,z,4.99,.03,width-.36,0xbac2b3);
+      if((x+656)%20===0){
+        parts.add(new T.CylinderGeometry(.1,.16,3.6,8),0x655142,place(root,x,2,z));
+        const forks=place(root,x,3.38,z);
+        for(const side of [-1,1]){
+          const branch=place(forks,side*.36,.25,0);
+          branch.rotation.z=-side*.52;
+          parts.add(new T.CylinderGeometry(.035,.085,1.72,6),0x655142,branch);
+          oval(branch,0,.83,0,.15,.62,.13,0x8b7b66);
+        }
+      }
+    }
     finish();
   }
   const mall=data.buildings.find(b=>b.id===207891035);

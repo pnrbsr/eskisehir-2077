@@ -14,14 +14,34 @@
 ## Son eklenen
 
 - K tuşu veya mobil Kızak düğmesi ile yürürken kızak modu açılıyor.
-- Kızak modunda W/S ile karda kayma, A/D ile yön değiştirme ve Shift ile hızlanma var.
+- Kızak modunda karakter kızağa oturur. W hız kazandırır, A/D yön verir, S veya Space frenler. W bırakıldığında kızak yavaşlayarak kaymaya devam eder.
 - K ile tekrar yürüyüşe dönülüyor.
 - Gökyüzünde aralıklı Eskişehir jet geçişi eklendi.
+- Porsuk boyunca 19 gondol durağı var. U en yakın durağa rota verir. Durağa vardığında E veya U ile tura binilir ve aynı durağa dönülür.
 
 ## Sıradaki işler
 
-- Kızak için karakterin altında görünür kızak modeli ve kar izi eklemek.
-- Gerçek 3B bina verisi veya LiDAR bulunabilirse mevcut OSM binalarını bununla değiştirmek.
+- Yayın öncesi harita paketi `npm run build:map` ile oluşuyor. Girdi `public/eskisehir-osm.json`, çıktı `public/map-pack/manifest.json` ve 1.024 metrelik hücrelere ayrılan JSON dosyaları. `npm run dev` ve `npm run build` bu adımı otomatik çalıştırıyor.
+- Oyun başlangıçta paketi paralel indirip birleştiriyor. Rota ve çarpışma için tüm harita belleğe alınıyor. Paket okunamazsa mevcut OSM arşivi devreye giriyor.
+- Adalar–Odunpazarı pilotu WGS84 sınırları `30.510,39.762,30.526,39.779` olan alanı kapsıyor. Overture verisinden güvenle eşleşen bina yükseklikleri ayrı bir oyun haritasına yazılıyor. Özel modellenmiş üç yapının ve açıkça kaydedilmiş bina yüksekliklerinin korunması için eşleştirme dışında tutuluyorlar. [Overture veri indirme kılavuzu](https://docs.overturemaps.org/getting-data/)
+- Copernicus GLO-90 örnekleri ayrı bir dosyada üretiliyor. Bu dosya arazi, yol ve çarpışma yüksekliklerine henüz bağlanmadı. [Yükseklik API’si](https://open-meteo.com/en/docs/elevation-api)
+
+Proje klasöründen Overture bina dosyasını ve Eskişehir’i kapsayan Copernicus GLO-30 karosunu birlikte indirmek için Windows PowerShell’de aşağıdaki ilk komutu çalıştır. Betik Overture aracını proje içindeki ayrı bir Python ortamına kurar. Çıktılar `map-data/adalar-odunpazari` klasörüne yazılır. İki kaynaktan biri başarısız olsa da diğeri denenir.
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\download-pilot-data.ps1
+npm run map:pilot -- --buildings map-data/adalar-odunpazari/overture-buildings.geojson
+```
+
+GitHub üzerinde `Download Eskişehir pilot map data` adlı manuel iş akışı alternatif indirme yoludur. İş akışı ana dala eklendiğinde başlatılabilir. Bina GeoJSON ve GLO-30 GeoTIFF dosyalarını ayrı Actions çıktıları olarak kaydeder.
+
+Copernicus GLO-30 kaynağı `N39E030` karosudur. [Resmî karo listesi](https://copernicus-dem-30m.s3.amazonaws.com/tileList.txt)
+
+Bina pilotu oluştuğunda oyun menüsündeki **Harita Dosyası Aç** ile `map-data/adalar-odunpazari/eskisehir-pilot.json` açılabilir. Harita değiştirme işlemi tarayıcıda kaydedilir.
+
+İlk gerçek veri denemesinde 2.318 Overture yapı izi incelendi. Mevcut binalarla, yollarla veya açık alanlarla çakışmayan 73 yapı izi pilot haritaya eklendi. Kaynakta metre cinsinden bina yüksekliği bulunmadı. GLO-30 karosundan `python scripts/crop-pilot-dem.py` ile 57 × 61 örnekli yükseklik ızgarası üretildi. Izgara `map-data/adalar-odunpazari/elevation-glo30.json` dosyasında duruyor.
+
+- Kızak arkasında kar izi eklemek.
 - Güncel sürümü GitHub ve Netlify’a göndermek.
 
 ## Çalıştırma

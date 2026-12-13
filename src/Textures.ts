@@ -41,6 +41,7 @@ export interface FacadePack {
 
 export interface CityTextures {
   asphaltMap: THREE.CanvasTexture;
+  threeLaneAsphaltMap: THREE.CanvasTexture;
   asphaltRoughness: THREE.CanvasTexture;
   asphaltBump: THREE.CanvasTexture;
   pavingMap: THREE.CanvasTexture;
@@ -62,7 +63,7 @@ export interface CityTextures {
   dispose(): void;
 }
 
-function buildAsphalt(anisotropy: number) {
+function buildAsphalt(anisotropy: number, lanes=2) {
   const size = 512;
   const [c, g] = makeCanvas(size, size);
   const [rc, rg] = makeCanvas(size, size);
@@ -90,7 +91,8 @@ function buildAsphalt(anisotropy: number) {
   }
 
   // Wet/polished tire tracks along lanes
-  for (const laneX of [size * 0.25, size * 0.75]) {
+  for (let lane=0;lane<lanes;lane++) {
+    const laneX=size*(lane+.5)/lanes;
     const grad = rg.createLinearGradient(laneX - 58, 0, laneX + 58, 0);
     grad.addColorStop(0, 'rgba(70,70,70,0)');
     grad.addColorStop(0.5, 'rgba(65,65,65,0.72)');
@@ -117,8 +119,11 @@ function buildAsphalt(anisotropy: number) {
 
   // Dashed center lane marking & subtle edge lines
   g.fillStyle = 'rgba(232,235,228,0.78)';
-  g.fillRect(size * 0.5 - 4, 40, 8, 170);
-  g.fillRect(size * 0.5 - 4, 296, 8, 170);
+  for(let lane=1;lane<lanes;lane++){
+    const x=size*lane/lanes-4;
+    g.fillRect(x,40,8,170);
+    g.fillRect(x,296,8,170);
+  }
   g.fillStyle = 'rgba(220,224,218,0.38)';
   g.fillRect(22, 0, 5, size);
   g.fillRect(size - 27, 0, 5, size);
@@ -577,6 +582,9 @@ function buildRadialBlob(size: number, innerColor: string, outerColor: string) {
 
 export function createCityTextures(anisotropy = 8): CityTextures {
   const asphalt = buildAsphalt(anisotropy);
+  const threeLaneAsphalt = buildAsphalt(anisotropy,3);
+  threeLaneAsphalt.asphaltRoughness.dispose();
+  threeLaneAsphalt.asphaltBump.dispose();
   const paving = buildPaving(anisotropy);
   const sidewalkMap = buildSidewalk(anisotropy);
   const ground = buildSnowAndPark(anisotropy);
@@ -597,6 +605,7 @@ export function createCityTextures(anisotropy = 8): CityTextures {
 
   const all: THREE.Texture[] = [
     asphalt.asphaltMap,
+    threeLaneAsphalt.asphaltMap,
     asphalt.asphaltRoughness,
     asphalt.asphaltBump,
     paving.pavingMap,
@@ -619,6 +628,7 @@ export function createCityTextures(anisotropy = 8): CityTextures {
 
   return {
     ...asphalt,
+    threeLaneAsphaltMap:threeLaneAsphalt.asphaltMap,
     ...paving,
     sidewalkMap,
     ...ground,

@@ -1,0 +1,33 @@
+name: Download Eskişehir pilot map data
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [Buildings, Elevation]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download and verify source
+        shell: pwsh
+        run: ./scripts/download-pilot-data.ps1 -Source ${{ matrix.source }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eskisehir-pilot-${{ matrix.source }}
+          path: |
+            map-data/adalar-odunpazari/*.geojson
+            !map-data/adalar-odunpazari/*.part.geojson
+            map-data/adalar-odunpazari/*.tif
+          if-no-files-found: error
+          retention-days: 14

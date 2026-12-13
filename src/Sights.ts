@@ -7,7 +7,7 @@ export const sights = [
   [-260021,'uzay','Sabancı Uzay Evi','Sazova',-3886,1132,'Planetaryum','Bilim Deney Merkezi’nin kuzey ucundaki yuvarlak yapıyı bul.'],
   [6567180851,'japon','Japon Bahçesi','Sazova',-3905.9,825.77,'Bahçe yürüyüşü','Sazova’nın kuzeyinde kısa bir yürüyüş yap.'],
   [6567187720,'minyatur','Minyatür Kent','Sazova',-3751.73,1247.27,'Mimari maketler','Parkın doğu kesiminde Türk dünyasının mimari eserlerini tanıtan maketler bulunuyor.'],
-  [11944322669,'gondol','Porsuk Gondol İskelesi','Adalar',-114.14,-87.63,'Nehir kıyısı','İskeleden Porsuk boyunca yürüyüp köprülerden karşı kıyıya geçebilirsin.'],
+  [11944322669,'gondol','Porsuk Gondol İskelesi','Adalar',-114.14,-87.63,'Nehir kıyısı','İskeleye yaklaş ve U ya da E ile gondola bin. Yaklaşık 53 saniyelik tur sonunda aynı iskeleye dönersin.'],
   [271072740,'haller','Haller Gençlik Merkezi','Eskibağlar',-523.73,-574.55,'Tarihî hal binası','Eski sebze ve meyve halinin tuğla cephesini incele. Buradan Espark’a yürüyebilirsin.'],
   [265280153,'devrim','TÜRASAŞ Devrim Arabaları Müzesi','Hoşnudiye',-1435.89,187.16,'Sanayi tarihi','Demiryolu atölyelerinin bulunduğu bölgede Devrim otomobilinin hikâyesini keşfet.'],
   [273507558,'arkeoloji','ETİ Arkeoloji Müzesi','Odunpazarı',-504.22,1156.64,'Arkeoloji','Eskişehir çevresindeki kazılardan gelen eserlerin sergilendiği müze.'],
@@ -23,7 +23,7 @@ export const sights = [
 export const approaches:Record<typeof sights[number][1],[number,number]>={
   kalyon:[-3906.2,1485.3],deney:[-3879.1,1209.3],uzay:[-3881.9,1116.4],
   japon:[-3925,829.2],minyatur:[-3742.2,1248.8],gondol:[-113.7,-88.7],haller:[-499.5,-595.3],
-  devrim:[-1438.2,177.6],arkeoloji:[-465.9,1152.8],balmumu:[259.2,1212.7],cam:[217.2,1218.5],
+  devrim:[-1438.2,177.6],arkeoloji:[-503.7,1219],balmumu:[259.2,1212.7],cam:[217.2,1218.5],
   omm:[272.6,1268.3],kurtulus:[379.6,1285.8],evler:[417,1240.3],atlihan:[404.5,1355.9],
   kursunlu:[552.3,1480.1],luletasi:[494.3,1474.6],
 };

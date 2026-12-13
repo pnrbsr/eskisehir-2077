@@ -4,7 +4,7 @@ import type {P,Building} from './MapData';
 // [id,slug,name,x,z,yaw,width,colour,street,number,kind]
 export const venues=[
   [278687614,'ibis','İbis Eskişehir Otel',-532.53,-492.92,-2.909,8,0xbc2031,'','', 'hotel'],
-  [-260030,'adimlar','Adımlar Kitap Cafe · Adımlar Kitabevi',-240.4,-180.4,2.21,8,0x15625a,'İsmet İnönü 1 Caddesi','17/B','cafe'],
+  [-260030,'adimlar','Adımlar Kitap Cafe · Adımlar Kitabevi',-246.1,-144.8,-.652,6.2,0x15625a,'İsmet İnönü 1 Caddesi','17/B','cafe'],
   [-260031,'gloria',"Gloria Jean’s Coffees Adalar",-326.7,-142.9,2.29,7,0x722849,'Porsuk Bulvarı','25','cafe'],
   [-260032,'riverside','Riverside Cafe Bistro',-297.7,-124.9,2.13,6,0x14637a,'Porsuk Bulvarı','','cafe'],
   [-260035,'titanik','Titanik Cafe 1985',-222,-85.3,2.006,5.6,0x204673,'Porsuk Bulvarı','','cafe'],
@@ -16,7 +16,7 @@ export const venues=[
   [-260036,'aynali','Ayten Usta · Aynalı Kahve',435.7,1306,-1.64,8,0x225549,'Kemal Zeytinoğlu Caddesi','13/A','restaurant'],
   [-260037,'inci','İnci Börek · Odunpazarı',528,1409,-.544,7,0x9a3025,'Kurşunlu Cami Sokak','19','bakery'],
 ] as const;
-export const attached=new Set([278687614,4545219389,9733299330]);
+export const attached=new Set([278687614,-260030,4545219389,9733299330]);
 export const venueIds=new Set<number>(venues.map(v=>v[0]));
 export const stairs={x:277.63,z:1264.595,yaw:-2.176,width:10,count:14,run:.42,rise:.145};
 export function stairHeight(x:number,z:number){

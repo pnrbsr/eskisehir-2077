@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdir, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
+import {validateMap} from '../src/MapData.ts';
+
+const publicDir = new URL('../public/', import.meta.url);
+const output = new URL('map-pack/', publicDir);
+const tileDirectory = new URL('tiles/', output);
+const source = JSON.parse(await readFile(new URL('eskisehir-osm.json', publicDir), 'utf8'));
+const map = validateMap(source);
+const tileSize = 1024;
+const layers = {};
+const metadata = {};
+const tiles = new Map();
+
+// Keep whole roads and polygons. Their first point owns the feature, even if it crosses a cell.
+// The reader restores source order so overlapping features and existing routes behave as before.
+for (const [name, layer] of Object.entries(map)) {
+  if (!Array.isArray(layer) || name === 'bounds') {
+    metadata[name] = layer;
+    continue;
+  }
+  layers[name] = layer.length;
+  layer.forEach((feature, index) => {
+    const [x, z] = feature.points?.[0] ?? (Array.isArray(feature[0]) ? feature[0]
+      : Array.isArray(feature) ? feature : [feature.x, feature.z]);
+    assert(Number.isFinite(x) && Number.isFinite(z), 'Missing coordinates in ' + name);
+    const cell = [Math.floor(x / tileSize), Math.floor(z / tileSize)];
+    const key = cell.join('_');
+    if (!tiles.has(key)) tiles.set(key, {cell, layers: {}});
+    (tiles.get(key).layers[name] ??= []).push([index, feature]);
+  });
+}
+
+await mkdir(tileDirectory, {recursive: true});
+const manifest = {format: 'eskisehir-map-pack-v1', tileSize, metadata, layers, tiles: []};
+const restored = {...metadata};
+for (const [name, count] of Object.entries(layers)) restored[name] = Array(count);
+for (const [key, tile] of [...tiles].sort(([a], [b]) => a.localeCompare(b))) {
+  const payload = JSON.stringify(tile);
+  const hash = createHash('sha256').update(payload).digest('hex').slice(0, 16);
+  const file = key + '.' + hash + '.json';
+  await writeFile(new URL(file, tileDirectory), payload);
+  manifest.tiles.push({cell: tile.cell, file});
+  for (const [name, entries] of Object.entries(JSON.parse(payload).layers)) {
+    for (const [index, feature] of entries) restored[name][index] = feature;
+  }
+}
+assert.deepEqual(restored, map, 'Map pack must preserve every feature and its order');
+await writeFile(new URL('manifest.tmp', output), JSON.stringify(manifest));
+await rename(new URL('manifest.tmp', output), new URL('manifest.json', output));
+const current = new Set(manifest.tiles.map(({file}) => file));
+for (const file of await readdir(tileDirectory)) {
+  if (/^-?\d+_-?\d+\.[a-f0-9]{16}\.json$/.test(file) && !current.has(file)) {
+    await rm(new URL(file, tileDirectory));
+  }
+}
+console.log(`${manifest.tiles.length} tiles, ${layers.buildings} buildings, ${layers.roads} roads. Round trip verified.`);

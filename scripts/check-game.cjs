@@ -18,6 +18,7 @@ const {addVehicleMesh}=load('VehicleMesh');
 const {findStreetRoute,placeCategory}=load('Route');
 const {computeShopMounts,computeStreetSigns}=load('Signage');
 const {guideStops}=load('TouristGuide');
+const {gondolaDock,gondolaPose,gondolaDuration,gondolaStations,gondolaTripDuration}=load('Gondola');
 const position=(x,z)=>{const p=md.geographic(x,z);return {lat:p.lat,lon:p.lon}};
 const way=(id,tags,points)=>({id,type:'way',tags,geometry:points.map(p=>position(...p))});
 // Synthetic geometry tests the importer and physics. It is never used as the playable city.
@@ -75,9 +76,122 @@ assert.throws(()=>md.validateMap({...data,roads:[]}));
 
 const city=Object.create(City.prototype);
 {
+  const sled=Object.assign(Object.create(City.prototype),{
+    x:0,z:0,yaw:0,actorYaw:0,clock:0,speed:0,keys:new Set(),car:{yaw:0},
+    jump:0,jumpV:0,driving:false,onTram:false,sledding:false,
+    restreamActors(){},updateTraffic(){},visitDestination(){},checkGuideVisits(){},updateActivities(){},
+    collides(){return false;},
+  });
+  sled.action('k');
+  assert(sled.sledding&&sled.third);
+  sled.keys.add('w');
+  for(let i=0;i<60;i++)sled.update(1/60);
+  assert(sled.speed>4&&sled.z<0);
+  sled.keys.clear();
+  const coastingStart=sled.z;
+  for(let i=0;i<30;i++)sled.update(1/60);
+  assert(sled.speed>3&&sled.z<coastingStart-1,'Sled keeps sliding after release');
+  sled.keys.add(' ');
+  sled.action(' ');
+  for(let i=0;i<60;i++)sled.update(1/60);
+  assert.equal(sled.speed,0);
+  assert.equal(sled.jumpV,0);
+  sled.action('k');
+  assert(!sled.sledding);
+}
+{
   const map=JSON.parse(fs.readFileSync(path.join(__dirname,'../public/eskisehir-osm.json'),'utf8'));
   const game=Object.assign(Object.create(City.prototype),{mapData:map});
-  assert(game.staticCollides(45,89,1.275));
+  const akmescit=map.roads.find(road=>road.id===136575558);
+  const boulevard=map.roads.find(road=>road.id===262477871);
+  const junctionIndex=boulevard.points.findIndex(p=>md.distance(p,akmescit.points[0])<.1);
+  assert(junctionIndex>0,'Akmescit must connect to the boulevard');
+  const boulevardApproach=boulevard.points[junctionIndex-1], end=akmescit.points.at(-1);
+  for(const driving of [false,true]){
+    const way=findStreetRoute(map,boulevardApproach,end,driving);
+    assert(way&&way.meters<190,'Akmescit must be directly reachable from the boulevard');
+    for(let i=1;i<way.points.length;i++){
+      const a=way.points[i-1], b=way.points[i];
+      const steps=Math.ceil(md.distance(a,b)*4), yaw=Math.atan2(b[0]-a[0],a[1]-b[1]);
+      for(let j=0;steps&&j<=steps;j++){
+        const x=a[0]+(b[0]-a[0])*j/steps, z=a[1]+(b[1]-a[1])*j/steps;
+        assert(!(driving?game.bodyStaticBlocked(game.carBody(x,z,yaw)):game.staticCollides(x,z,.4)),
+          'Akmescit route is blocked at '+x+','+z);
+      }
+    }
+  }
+  const water=game.spatialMap();
+  for(let seconds=0;seconds<=gondolaDuration;seconds+=.1){
+    const boat=gondolaPose(seconds);
+    for(const offset of [-2.65,0,2.53]){
+      const x=boat.x+Math.sin(boat.yaw)*offset, z=boat.z-Math.cos(boat.yaw)*offset;
+      assert(water.inWater(x,z,0)&&!water.bridgeAt(x,z,-1),'Gondola must stay in open water');
+    }
+  }
+  assert(!game.staticCollides(...gondolaDock,.4),'Gondola dock must be on reachable land');
+  const gondolaStops=gondolaStations(map);
+  assert(gondolaStops.length>=12,'Gondolas must cover multiple river reaches');
+  assert(gondolaStops.some(stop=>stop.dock[0]<-1700&&stop.dock[0]>-2000));
+  assert(gondolaStops.some(stop=>stop.dock[0]>700));
+  for(const station of gondolaStops){
+    assert(!game.staticCollides(...station.dock,.55),station.name+' must have a dry landing');
+    assert(station.routeLength>=40);
+    for(let time=0;time<=gondolaTripDuration(station);time+=.2){
+      const pose=gondolaPose(time,station);
+      assert(water.inWater(pose.x,pose.z,0)&&!water.bridgeAt(pose.x,pose.z,-.8),station.name);
+    }
+  }
+  const rider=Object.assign(Object.create(City.prototype),{
+    x:gondolaDock[0],z:gondolaDock[1],gondolaStops:gondolaStations(map),keys:new Set(),clock:0,
+    restreamActors(){},updateTraffic(){},checkGuideVisits(){},refreshDestination(){},
+  });
+  rider.action('e');
+  assert(rider.onGondola,'Interact boards at the dock');
+  rider.update(1);
+  assert(rider.speed>0&&rider.x<gondolaDock[0]);
+  rider.action('e');
+  assert(rider.onGondola,'Passengers stay on board until docking');
+  rider.update(gondolaDuration);
+  assert(!rider.onGondola);
+  assert.deepEqual([rider.x,rider.z],gondolaDock);
+  assert(!game.staticCollides(45,89,1.275),'The land between the two bridges must stay dry');
+  assert(game.spatialMap().inWater(-15,89,.4),'Water alongside the island must remain blocked');
+  assert(!map.pois.some(p=>p.id===11944304870),'Duplicate Papağan map entry must be removed');
+  const adimlar=map.pois.find(p=>p.id===-260030);
+  const adimlarPoint=[adimlar.x,adimlar.z];
+  const waterfront=map.roads.find(r=>r.id===213164433);
+  const facade=map.buildings.find(b=>b.id===1374861333);
+  assert(md.nearPath(adimlarPoint,facade.points)<.6,'Adımlar must stay mounted on the waterfront building');
+  assert(md.nearPath(adimlarPoint,waterfront.points)<5,'Adımlar must stay accessible from Porsuk Bulvarı');
+  assert(!map.buildings.some(b=>b.id===-89999739970),'Remove the old freestanding Adımlar footprint');
+  const oldCanal={id:82369169,points:[[252.52,1229.9],[347.01,1225.8]],name:'DSİ Sulama Kanalı',
+    type:'canal',width:14,bridge:false,tags:{tunnel:'yes',layer:'-1'}};
+  assert(!md.validateMap({...map,rivers:[...map.rivers,oldCanal]}).rivers.some(r=>r.id===oldCanal.id),
+    'Imported maps must also keep buried canals off the surface');
+  assert(!game.staticCollides(290.5,1225.52,.45),'OMM street above the canal must stay open');
+  const museumTraffic=Object.assign(Object.create(City.prototype),{
+    mapData:map,x:-503.7,z:1219,car:{x:-500,z:1200,yaw:0},traffic:[],tramLine:[],clock:0,
+  });
+  museumTraffic.refreshLocalActors();
+  museumTraffic.spawnTraffic(0);
+  const boulevardCars=museumTraffic.traffic.filter(car=>museumTraffic.isMuseumCarriageway(car.road));
+  assert.deepEqual(boulevardCars.map(car=>car.road.id).sort(),[274650363,372823946]);
+  assert(boulevardCars.every(car=>car.direction===1&&!museumTraffic.bodyStaticBlocked(car)));
+  const yalbiStart=[56.79,54.57], yalbiEnd=[30.62,132.86];
+  for(const driving of [true,false]){
+    const crossing=findStreetRoute(map,yalbiStart,yalbiEnd,driving);
+    assert(crossing&&crossing.meters<100,'Yalbı should use the two direct bridges');
+    for(let i=1;i<crossing.points.length;i++){
+      const a=crossing.points[i-1], b=crossing.points[i];
+      const steps=Math.ceil(md.distance(a,b)*4);
+      for(let j=0;steps&&j<=steps;j++){
+        const x=a[0]+(b[0]-a[0])*j/steps,z=a[1]+(b[1]-a[1])*j/steps;
+        const yaw=Math.atan2(b[0]-a[0],a[1]-b[1]);
+        assert(!(driving?game.bodyStaticBlocked(game.carBody(x,z,yaw)):game.staticCollides(x,z,.4)),
+          'Yalbı crossing must stay passable at '+x+','+z);
+      }
+    }
+  }
   const goal=map.pois.find(p=>p.id===10858769964);
   const start=[52.42,65.92];
   const route=findStreetRoute(map,start,[goal.x,goal.z],true);
@@ -301,15 +415,32 @@ async function testLoading(){
   const originalFetch=global.fetch,originalWarn=console.warn;
   try{
     const requests=[];console.warn=()=>{};
-    global.fetch=async url=>{requests.push(String(url));if(requests.length===1)return new Response('',{status:404});if(requests.length===2)return new Response('<html>Server error</html>');return new Response(JSON.stringify(raw),{headers:{'content-type':'application/json'}});};
+    global.fetch=async url=>{requests.push(String(url));if(requests.length<=2)return new Response('',{status:404});if(requests.length===3)return new Response('<html>Server error</html>');return new Response(JSON.stringify(raw),{headers:{'content-type':'application/json'}});};
     const loaded=await md.loadMap(()=>{},new AbortController().signal);
     assert.equal(loaded.buildings.length,10);
-    assert.equal(requests.length,3,'A bad source must fall back to the other independent source');
+    assert.equal(requests.length,4,'A bad source must fall back to the other independent source');
     assert(!requests.some(url=>url.includes('kumi.systems')),'Do not retry a duplicate service alias');
     requests.length=0;
     global.fetch=async url=>{requests.push(String(url));return new Response(JSON.stringify({format:'eskisehir-osm-v1',...data}),{headers:{'content-type':'application/json'}});};
     await md.loadMap(()=>{},new AbortController().signal);
-    assert.equal(requests.length,1,'Bundled maps must work without contacting Overpass');
+    assert.deepEqual(requests,['https://game.example/map-pack/manifest.json','https://game.example/eskisehir-osm.json'],'Bundled maps must work without contacting Overpass');
+
+    const metadata={},layers={},tileLayers={};
+    for(const [name,value] of Object.entries(data)){
+      if(name==='bounds'||!Array.isArray(value))metadata[name]=value;
+      else { layers[name]=value.length;tileLayers[name]=value.map((feature,index)=>[index,feature]); }
+    }
+    const file='0_0.0123456789abcdef.json';
+    const manifest={format:'eskisehir-map-pack-v1',metadata,layers,tiles:[{file}]};
+    requests.length=0;
+    global.fetch=async url=>{
+      requests.push(String(url));
+      const payload=String(url).endsWith('/manifest.json')?manifest:{layers:tileLayers};
+      return Response.json(payload);
+    };
+    const packed=await md.loadMap(()=>{},new AbortController().signal);
+    assert.deepEqual(packed,md.validateMap(data));
+    assert.deepEqual(requests,['https://game.example/map-pack/manifest.json','https://game.example/map-pack/tiles/'+file]);
     const aborted=new AbortController();aborted.abort();
     global.fetch=async()=>{throw new DOMException('Aborted','AbortError')};
     await assert.rejects(md.loadMap(()=>{},aborted.signal),{name:'AbortError'});

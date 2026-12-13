@@ -4,7 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "npm run build:map",
     "dev": "vite",
+    "prebuild": "npm run build:map",
+    "build:map": "node scripts/build-map-pack.mjs",
+    "map:pilot": "node --use-env-proxy scripts/pilot-map-data.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",

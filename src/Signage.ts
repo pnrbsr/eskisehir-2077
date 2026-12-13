@@ -193,7 +193,7 @@ export function createTramStopTexture(name: string): THREE.CanvasTexture {
 }
 
 /** Precomputes street-facing 3D signboard mount positions for ALL real OSM POIs. */
-export function computeShopMounts(data: MapData): SignMount[] {
+export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<number> = new Set()): SignMount[] {
   const mounts: SignMount[] = [];
   const usedSlots = new Set<string>();
   const index=sharedSpatial(data);
@@ -208,7 +208,7 @@ export function computeShopMounts(data: MapData): SignMount[] {
   };
 
   for (const poi of data.pois) {
-    if (!poi.name || poi.name.length < 2) continue;
+    if (modeledPoiIds.has(poi.id) || !poi.name || poi.name.length < 2) continue;
     if([6723756864,4937090319,207891035].includes(poi.id))continue;
     if(poi.id===-260006){
       mounts.push({poi,x:poi.x,y:2.2,z:poi.z,yaw:0.51,width:3.2,height:0.85,freestanding:true});

@@ -6,6 +6,7 @@ import type { GuideStop } from './TouristGuide';
 
 export interface PlacedGuideStop {
   stop: GuideStop;
+  facadePoiId?: number;
   x: number;
   z: number;
   yaw: number; // Three.js rotation.y where local +Z points outward to the street
@@ -331,7 +332,8 @@ export class TasteStops3D {
 
       // Try to snap onto an actual matching OSM POI if present nearby
       const keyWord = stop.name.split(' ')[0].toLocaleLowerCase('tr');
-      const matchedPoi = data.pois.find(p=>p.name===stop.name && Math.hypot(p.x-px,p.z-pz)<120) ?? data.pois.find(
+      const matchedPoi = (stop.mapPoiId === undefined ? undefined : data.pois.find(p=>p.id===stop.mapPoiId))
+        ?? data.pois.find(p=>p.name===stop.name && Math.hypot(p.x-px,p.z-pz)<120) ?? data.pois.find(
         p => p.name.toLocaleLowerCase('tr').includes(keyWord) && Math.hypot(p.x - px, p.z - pz) < 120,
       );
       if (matchedPoi) {
@@ -664,6 +666,8 @@ export class TasteStops3D {
       const outZ = Math.cos(yaw);
       this.placed.push({
         stop,
+        facadePoiId: matchedPoi && Math.hypot(mountX-matchedPoi.x,mountZ-matchedPoi.z)<18
+          ? matchedPoi.id : undefined,
         x: mountX,
         z: mountZ,
         yaw,
