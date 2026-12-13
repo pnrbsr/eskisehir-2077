@@ -42,6 +42,8 @@ export interface RenderCar {
   color: V3;
   player: boolean;
   spin: number;
+  braking?: boolean;
+  steering?: number;
   visible?: boolean;
 }
 
@@ -338,6 +340,7 @@ interface CarInstance {
   wheels: THREE.Mesh[];
   shadow: THREE.Mesh;
   lod?:THREE.LOD;
+  brake?: THREE.MeshBasicMaterial;
 }
 
 interface WomanInstance {
@@ -506,12 +509,12 @@ export class ThreeRenderer {
     this.destBeacon.visible = false;
     scene.add(this.destBeacon);
 
-    const snowNear = this.buildSnowLayer(3400, 34, 18, 0.28, 0.96);
+    const snowNear = this.buildSnowLayer(3400, 34, 18, 0.22, 0.84);
     this.snowNearPoints = snowNear.points;
     this.snowNearBase = snowNear.base;
     scene.add(this.snowNearPoints);
 
-    const snowFar = this.buildSnowLayer(4600, 76, 28, 0.36, 0.82);
+    const snowFar = this.buildSnowLayer(4600, 76, 28, 0.30, 0.74);
     this.snowFarPoints = snowFar.points;
     this.snowFarBase = snowFar.base;
     scene.add(this.snowFarPoints);
@@ -2229,7 +2232,7 @@ export class ThreeRenderer {
       const pivZ = raw[i + 10], pivY = raw[i + 11], mat = raw[i + 12];
 
       if (pivY > 0.1) {
-        const wKey = `${pivZ.toFixed(2)}_${pivY.toFixed(2)}_${mat}`;
+        const wKey = (player && pivZ<0 ? Math.sign(px)+"/" : "") + `${pivZ.toFixed(2)}_${pivY.toFixed(2)}_${mat}`;
         let wb = wheelBuckets.get(wKey);
         if (!wb) {
           wb = { pivot: [pivZ, pivY], mat, p: [], n: [], c: [] };
@@ -2251,7 +2254,16 @@ export class ThreeRenderer {
     }
 
     const toGeo = (p: number[], n: number[], c: number[]) => {
+      // Orient mirrored panels and curved skins consistently with their outward normals.
+      const indices:number[]=[];
+      for(let i=0;i<p.length;i+=9){
+        const a=new THREE.Vector3().fromArray(p,i), b=new THREE.Vector3().fromArray(p,i+3), d=new THREE.Vector3().fromArray(p,i+6);
+        const reversed=b.sub(a).cross(d.sub(a)).dot(new THREE.Vector3().fromArray(n,i))<0;
+        const j=i/3;
+        indices.push(j,j+(reversed?2:1),j+(reversed?1:2));
+      }
       const g = new THREE.BufferGeometry();
+      g.setIndex(indices);
       g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
@@ -2276,19 +2288,21 @@ export class ThreeRenderer {
     if (matId === 2) {
       return new THREE.MeshPhysicalMaterial({
         vertexColors: true,
-        roughness: 0.22,
-        metalness: 0.35,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.08,
+        roughness: 0.32,
+        metalness: 0.28,
+        envMapIntensity: .44,
+        clearcoat: .55,
+        clearcoatRoughness: 0.19,
         side: THREE.DoubleSide,
       });
     }
     if (matId === 3) {
       return new THREE.MeshPhysicalMaterial({
         vertexColors: true,
-        roughness: 0.06,
-        metalness: 0.1,
-        clearcoat: 1.0,
+        roughness: 0.14,
+        metalness: 0.28,
+        envMapIntensity: .26,
+        clearcoat: .38,
         side: THREE.DoubleSide,
       });
     }
@@ -2300,14 +2314,8 @@ export class ThreeRenderer {
         side: THREE.DoubleSide,
       });
     }
-    if (matId === 6) {
-      return new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        emissive: 0xffffff,
-        emissiveIntensity: 0.65,
-        roughness: 0.15,
-        side: THREE.DoubleSide,
-      });
+    if (matId === 6 || matId === 7) {
+      return new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false,side:THREE.DoubleSide});
     }
     return new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -2324,8 +2332,10 @@ export class ThreeRenderer {
     const root = new THREE.Group();
     const wheels: THREE.Mesh[] = [];
 
+    let brake:THREE.MeshBasicMaterial|undefined;
     for (const [matId, geo] of data.body) {
       const mat = this.carMaterial(matId);
+      if(matId===7 && mat instanceof THREE.MeshBasicMaterial)brake=mat;
       this.disposables.push(mat);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;
@@ -2337,19 +2347,39 @@ export class ThreeRenderer {
       const mat = this.carMaterial(w.mat);
       this.disposables.push(mat);
       const mesh = new THREE.Mesh(w.geo, mat);
-      mesh.position.set(0, w.pivot[1], w.pivot[0]);
+      if(car.player && w.pivot[0]<0){
+        const cx=Math.sign(w.geo.getAttribute('position').getX(0))*.976;
+        // Pivot the complete wheel at its own hub, independently of axle spin.
+        if(!w.geo.userData.centered){w.geo.translate(-cx,0,0);w.geo.userData.centered=true;}
+        mesh.position.x=cx;
+        mesh.rotation.order='YXZ';
+      }
+      mesh.position.y=w.pivot[1];mesh.position.z=w.pivot[0];
       mesh.castShadow = true;
       root.add(mesh);
       wheels.push(mesh);
     }
 
+    if(car.player){
+      const c=document.createElement('canvas');c.width=384;c.height=86;
+      const ctx=c.getContext('2d')!;
+      ctx.fillStyle='#11191f';ctx.fillRect(0,0,384,86);
+      ctx.fillStyle='#edf1ec';ctx.fillRect(5,5,374,76);
+      ctx.fillStyle='#1647ac';ctx.fillRect(5,5,42,76);
+      ctx.fillStyle='white';ctx.font='bold 22px Arial';ctx.fillText('TR',11,69);
+      ctx.fillStyle='#09131d';ctx.font='bold 60px Arial';ctx.textAlign='center';ctx.fillText('26 ESK 77',212,65,309);
+      const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+      const geo=new THREE.PlaneGeometry(.68,.152),mat=new THREE.MeshBasicMaterial({map:tex,toneMapped:false});
+      const plate=new THREE.Mesh(geo,mat);plate.position.set(0,.564,2.285);root.add(plate);
+      this.disposables.push(geo,mat,tex);
+    }
     const shadow = this.createContactShadow(3.1, 5.4);
     root.add(shadow);
     let lod:THREE.LOD|undefined;
     if(!car.player){const detailed=new THREE.Group();while(root.children.length)detailed.add(root.children[0]);const simple=new THREE.Group(),bodyGeo=new THREE.BoxGeometry(2.2,.7,4.4),cabGeo=new THREE.BoxGeometry(1.8,.55,2.2),bodyMat=new THREE.MeshLambertMaterial({color:new THREE.Color(...car.color)}),glassMat=new THREE.MeshLambertMaterial({color:0x233c4a});const body=new THREE.Mesh(bodyGeo,bodyMat),cab=new THREE.Mesh(cabGeo,glassMat);body.position.y=.7;cab.position.set(0,1.27,.1);simple.add(body,cab);lod=new THREE.LOD();lod.addLevel(detailed,0);lod.addLevel(simple,110);root.add(lod);this.disposables.push(bodyGeo,cabGeo,bodyMat,glassMat);}
     this.scene.add(root);
 
-    const inst:CarInstance = { root, wheels, shadow, lod };
+    const inst:CarInstance = { root, wheels, shadow, lod, brake };
     this.carPool.set(car.id, inst);
     return inst;
   }
@@ -2722,8 +2752,8 @@ export class ThreeRenderer {
       }
       this.snowNearPoints.visible = true;
       this.snowFarPoints.visible = true;
-      this.snowNearPoints.geometry.setDrawRange(0,[550,1100,2200][state.quality]||1100);
-      this.snowFarPoints.geometry.setDrawRange(0,[700,1400,2800][state.quality]||1400);
+      this.snowNearPoints.geometry.setDrawRange(0,[395,790,1580][state.quality]||790);
+      this.snowFarPoints.geometry.setDrawRange(0,[505,1010,2020][state.quality]||1010);
       if(this.scene.fog instanceof THREE.FogExp2)this.scene.fog.density=[.0065,.0045,.0028][state.quality]||.0045;
       this.camera.far=1800;this.camera.updateProjectionMatrix();
       this.cullX=Infinity;
@@ -2764,9 +2794,11 @@ export class ThreeRenderer {
       inst.root.visible = car.visible !== false;
       inst.root.position.set(car.x, car.y, car.z);
       inst.root.rotation.y = -car.yaw;
+      if(inst.brake)inst.brake.color.setScalar(car.braking?1:.34);
       if(inst.lod)inst.lod.levels[1].distance=[65,110,170][state.quality]||110;
       for (const w of inst.wheels) {
         w.rotation.x = car.spin;
+        if(car.player && w.position.z<0)w.rotation.y+=(-(car.steering||0)*.34-w.rotation.y)*(1-Math.exp(-12*state.dt));
       }
     }
     for (const [id, inst] of this.carPool) {
