@@ -323,10 +323,15 @@ export class TasteStops3D {
       const stop = guideStops[sIdx];
       let [px, pz] = project(stop.lat, stop.lon);
       if (px < b[0] + 15 || px > b[2] - 15 || pz < b[1] + 15 || pz > b[3] - 15) continue;
+      if(stop.sight){
+        const {x,z,frontX,frontZ}=stop.sight;
+        this.placed.push({stop,x,z,frontX,frontZ,yaw:Math.atan2(frontX-x,frontZ-z)});
+        continue;
+      }
 
       // Try to snap onto an actual matching OSM POI if present nearby
       const keyWord = stop.name.split(' ')[0].toLocaleLowerCase('tr');
-      const matchedPoi = data.pois.find(
+      const matchedPoi = data.pois.find(p=>p.name===stop.name && Math.hypot(p.x-px,p.z-pz)<120) ?? data.pois.find(
         p => p.name.toLocaleLowerCase('tr').includes(keyWord) && Math.hypot(p.x - px, p.z - pz) < 120,
       );
       if (matchedPoi) {
@@ -696,7 +701,7 @@ export class TasteStops3D {
     // Move the 2 real warm tungsten PointLights to the 2 closest taste stops!
     const nearest = this.placed
       .map(p => ({ p, d: Math.hypot(p.frontX - playerX, p.frontZ - playerZ) }))
-      .filter(e => e.d < 65)
+      .filter(e => !e.p.stop.sight && e.d < 65)
       .sort((a, b) => a.d - b.d)
       .slice(0, this.warmLights.length);
 

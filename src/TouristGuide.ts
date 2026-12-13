@@ -1,6 +1,9 @@
+import {geographic} from './MapData';
+import {sights,approaches} from './Sights';
 export type GuideCategory = 'Lezzet' | 'Tatlı & Kafe' | 'Gezi';
 
 export interface GuideStop {
+  sight?: {x:number;z:number;frontX:number;frontZ:number};
   id: string;
   poiId: number;
   name: string;
@@ -152,8 +155,7 @@ export const guideStops: GuideStop[] = [
     specialty: 'Geleneksel Tatar Çiböreği & Sorpa',
     menuLine: 'TATAR ÇİBÖREĞİ · SORPA · KÖBETE',
     tip: 'Tarihi Odunpazarı evlerinin arasında, geleneksel Kırım mutfağı. Çibörek yanında sıcak sorpa çorbası kış gezisi için birebir.',
-    lat: 39.7645,
-    lon: 30.5248,
+    ...geographic(568.08,1423.63),
     bg: '#1c445c',
     accent: '#f0c869',
     awningA: '#245875',
@@ -192,8 +194,8 @@ export const guideStops: GuideStop[] = [
     specialty: 'Masal Şatosu · Gölet · Sıcak Çikolata',
     menuLine: 'MASAL ŞATOSU · KORSAN GEMİSİ · SALEP',
     tip: 'Eskişehir’in simgesi Masal Şatosu ve gölet çevresi. Kar altında şato önünde fotoğraf çekilip sıcak salep veya kestane molası verilir.',
-    lat: 39.7654,
-    lon: 30.4710,
+    lat: 39.760401,
+    lon: 30.473336,
     bg: '#1c3b6e',
     accent: '#f2ca68',
     awningA: '#234c8c',
@@ -202,4 +204,10 @@ export const guideStops: GuideStop[] = [
     hasTables: true,
     hasSteam: true,
   },
+  ...sights.map(([poiId,id,name,area,x,z,specialty,tip]):GuideStop=>{
+    const [frontX,frontZ]=approaches[id];
+    return {id,poiId,name,area,specialty,tip,category:'Gezi',since:area,menuLine:'',
+      ...geographic(x,z),sight:{x,z,frontX,frontZ},bg:'#15546a',accent:'#fff2c7',
+      awningA:'',awningB:'',queueCount:0,hasTables:false,hasSteam:false};
+  }),
 ];

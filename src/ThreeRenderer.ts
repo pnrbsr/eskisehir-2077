@@ -2030,7 +2030,7 @@ export class ThreeRenderer {
     // Famous Eskişehir Taste & Tourist Guide stops (high priority golden pins!)
     for (const placed of this.tasteStops?.placed || []) {
       const d = Math.hypot(placed.frontX - px, placed.frontZ - pz);
-      if (d < 460) {
+      if (d < (placed.stop.sight ? 150 : 460)) {
         candidates.push({
           key: 'taste-' + placed.stop.id,
           name: placed.stop.name,

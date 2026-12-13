@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {inflateSync} from 'node:zlib';
 import {bbox,parseMap,validateMap} from '../src/MapData.ts';
+import {sights} from '../src/Sights.ts';
 
 // Read the zlib-compressed dense OSM blocks produced by province-archive.py.
 function integer(reader){
@@ -94,6 +95,11 @@ for(let pos=0;pos<data.length;){
 const expected=JSON.parse(readFileSync(new URL('../map-data/TR-26/archive.json',import.meta.url))).counts;
 for(const key in counts)if(counts[key]!==expected[key])throw Error('Incomplete '+key);
 const map=validateMap(parseMap({elements}));
+for(const [id,key,name,,x,z] of sights){
+  const existing=map.pois.find(p=>p.id===id);
+  if(existing)existing.name=name;
+  else map.pois.push({id,name,x,z,type:key==='luletasi'?'museum':'attraction'});
+}
 console.log(counts,map.buildings.length,map.roads.length,map.pois.length,map.waters.length);
 console.log(map.pois.filter(p=>/kare|kanlıkavak|yht|eskişehir gar/i.test(p.name)||(/cafe|restaurant/.test(p.type)&&Math.hypot(p.x+1800,p.z-650)<650)).map(p=>[p.name,p.x,p.z]));
 if(process.argv.includes('--write')){

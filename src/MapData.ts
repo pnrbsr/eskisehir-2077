@@ -13,7 +13,7 @@ export const landmarks=[
   {id:'merkez',name:'Merkez · Doktorlar',lat:39.7762,lon:30.5191},
   {id:'kanlikavak',name:'Sümer · Kanlıkavak Parkı',lat:39.7693,lon:30.4958},
   {id:'sumer',name:'Sümer Mahallesi',lat:39.7635,lon:30.4916},
-  {id:'sazova',name:'Sazova · Masal Şatosu',lat:39.7654,lon:30.4710},
+  {id:'sazova',name:'Sazova · Masal Şatosu',lat:39.760401,lon:30.473336},
   {id:'gar',name:'TCDD · Eskişehir Garı (YHT)',lat:39.7793015,lon:30.507932},
   {id:'ulus',name:'Ulus Anıtı',lat:39.7806108,lon:30.5113662},
   {id:'ali-ismail',name:'Ali İsmail Korkmaz Anıtı',lat:39.7818821,lon:30.509453},

@@ -68,7 +68,7 @@ export default function Guide({ state, focusId, onClose, onRoute, onGo }: Props)
             <b>
               {visited.length} / {guideStops.length}
             </b>
-            <span>LEZZET PASAPORTU</span>
+            <span>ŞEHİR PASAPORTU</span>
             <small>{visited.length === guideStops.length ? '★ TÜM DURAKLAR TAMAM' : 'Yaklaşarak mühür topla'}</small>
           </div>
         </header>
@@ -80,7 +80,7 @@ export default function Guide({ state, focusId, onClose, onRoute, onGo }: Props)
                 <button
                   key={tab}
                   className={category === tab ? 'selected' : ''}
-                  onClick={() => setCategory(tab)}
+                  onClick={() => {setCategory(tab);setRouteError('');const first=enriched.find(e=>tab==='Tümü'||e.stop.category===tab);if(first)setSelected(first.stop)}}
                 >
                   {tab}
                 </button>
@@ -126,16 +126,16 @@ export default function Guide({ state, focusId, onClose, onRoute, onGo }: Props)
             <div className="guide-area">{selected.area}</div>
 
             <div className="guide-specialty-box" style={{ borderLeftColor: selected.bg }}>
-              <small>MEŞHUR LEZZET / DENEYİM</small>
+              <small>{selected.category==='Gezi'?'GEZİ DURAĞI':'MEŞHUR LEZZET / DENEYİM'}</small>
               <strong>{selected.specialty}</strong>
               <div className="guide-menu-line">{selected.menuLine}</div>
             </div>
 
             <p className="guide-tip">{selected.tip}</p>
 
-            <div className="guide-crowd">
+            {selected.category!=='Gezi'&&<div className="guide-crowd">
               <span>●</span> Kapı önünde <b>{selected.queueCount} kişi</b> sırada bekliyor · Palmiye soba ve sıcak servis açık
-            </div>
+            </div>}
 
             {routeError && (
               <p className="place-route-error" role="status">

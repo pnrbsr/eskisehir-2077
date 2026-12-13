@@ -124,6 +124,64 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
       figure(top,0xf0e8d6,'top');finish();
     }
   }
+  if(data.pois.some(p=>p.id===3683087002)){
+    const ship=place(root,-3906.61,0,1480.5);
+    oval(ship,0,.45,0,10.4,2.2,3.3,0x683823);
+    box(ship,0,2.3,0,16,.28,4.6,0xc28a49);
+    for(const x of [-5,0,5]){
+      const h=x===0?14:11;
+      box(ship,x,h/2,0,.22,h,.22,0x57331e);
+      for(const y of [h-2,h-5.4]){
+        box(ship,x,y+1.45,0,5,.13,.14,0x77442c);
+        oval(ship,x,y,.15,2.25,1.7,.46,0xffebc2);
+      }
+    }
+    for(const side of [-1,1])for(let i=-6;i<=6;i+=2)
+      box(ship,i,2.7,side*2.2,.12,.8,.12,0x804826);
+    finish();
+  }
+  if(data.buildings.some(b=>b.id===305533162)){
+    const dome=place(root,-3886,6.2,1132);
+    oval(dome,0,0,0,11,8,11,0x57809a);
+    for(let i=0;i<10;i++){
+      const rib=place(dome,0,0,0,i*Math.PI/10);
+      oval(rib,0,0,0,11.1,8.1,.1,0xcddce5);
+    }
+    finish();
+  }
+  if(data.buildings.some(b=>b.id===1061164222)){
+    const museum=place(root,290.56,9.3,1259.74);
+    for(let k=0;k<3;k++){
+      const level=place(museum,0,k*3,0,k*.27-.35);
+      const w=26-k*4,d=23-k*4;
+      box(level,0,1.5,0,w,3,d,0x503929);
+      for(let j=0;j<8;j++)for(const side of [-1,1]){
+        box(level,0,j*.375,side*d/2,w+1,.26,.46,0xdba674);
+        box(level,side*w/2,j*.375+.14,0,.46,.26,d+1,0xb77b50);
+      }
+    }
+    finish();
+  }
+  if(data.buildings.some(b=>b.id===308879113)){
+    const mosque=place(root,570,9.3,1460.65);
+    oval(mosque,0,0,0,10,7,10,0x71838a);
+    parts.add(new T.CylinderGeometry(.87,1.28,23,12),0xe2d0af,place(mosque,10,2,8));
+    parts.add(new T.CylinderGeometry(1.65,1.1,1.2,12),0xf7e6c8,place(mosque,10,9,8));
+    parts.add(new T.ConeGeometry(1.1,6,12),0x435866,place(mosque,10,16.5,8));
+    finish();
+  }
+  if(data.buildings.some(b=>b.id===271072740)){
+    const hall=place(root,-494.35,0,-587.75,2.284);
+    box(hall,0,3.1,0,66,6.2,.48,0x9a5035);
+    for(let i=-6;i<=6;i++){
+      box(hall,i*5,2,.26,3.8,3.6,.14,0x233541);
+      oval(hall,i*5,3.7,.29,1.9,1.25,.12,0x253747);
+      box(hall,i*5,2.45,.42,.14,4.85,.14,0xd5ae78);
+      box(hall,i*5,3.66,.42,3.8,.12,.14,0xd5ae78);
+    }
+    label(hall,'HALLER GENÇLİK MERKEZİ',12,1.45,5.52,.53,'#4b261c','#ffe2a0');
+    finish();
+  }
   const mall=data.buildings.find(b=>b.id===207891035);
   if(!mall)return;
   const shape=new T.Shape(mall.points.map(([x,z])=>new T.Vector2(x,-z)));

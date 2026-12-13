@@ -64,7 +64,8 @@ assert(guideStops.length>=9,'Tourist guide should include iconic Eskişehir culi
 for(const gs of guideStops){
   const [gx,gz]=md.project(gs.lat,gs.lon);
   assert(gx>data.bounds[0]&&gx<data.bounds[2]&&gz>data.bounds[1]&&gz<data.bounds[3],gs.name+' must lie inside map bounds');
-  assert(gs.queueCount>=4,'Popular culinary stops should have waiting crowds');
+  if(gs.category!=='Gezi')assert(gs.queueCount>=4,'Popular culinary stops should have waiting crowds');
+  if(gs.sight)assert(Number.isFinite(gs.sight.frontX)&&Number.isFinite(gs.sight.frontZ));
 }
 assert.equal(md.joinLines(data.trams.map(t=>t.points)).length,1);
 assert(Math.abs(md.project(position(90,30).lat,position(90,30).lon)[0]-90)<.001);
@@ -73,6 +74,29 @@ assert.throws(()=>md.validateMap({...data,buildings:[{...data.buildings[0],heigh
 assert.throws(()=>md.validateMap({...data,roads:[]}));
 
 const city=Object.create(City.prototype);
+{
+  const map=JSON.parse(fs.readFileSync(path.join(__dirname,'../public/eskisehir-osm.json'),'utf8'));
+  const game=Object.assign(Object.create(City.prototype),{mapData:map});
+  assert(game.staticCollides(45,89,1.275));
+  const goal=map.pois.find(p=>p.id===10858769964);
+  const start=[52.42,65.92];
+  const route=findStreetRoute(map,start,[goal.x,goal.z],true);
+  assert(route&&md.distance(route.access,[goal.x,goal.z])<10);
+  for(let i=1;i<route.points.length;i++){
+    const a=route.points[i-1],b=route.points[i],dx=b[0]-a[0],dz=b[1]-a[1];
+    const steps=Math.ceil(md.distance(a,b)*4);
+    for(let j=0;j<=steps&&steps;j++){
+      const body=game.carBody(a[0]+dx*j/steps,a[1]+dz*j/steps,Math.atan2(dx,-dz));
+      assert(!game.bodyStaticBlocked(body),'Blocked route at '+body.x+','+body.z);
+    }
+  }
+  for(const {sight,poiId} of guideStops)if(sight){
+    assert(map.pois.some(p=>p.id===poiId));
+    assert(!game.staticCollides(sight.frontX,sight.frontZ,.45));
+    for(const drive of [true,false])assert(findStreetRoute(map,start,[sight.frontX,sight.frontZ],drive));
+  }
+  console.log('PASS: Altınışık to Kırım Tatar, '+route.meters+' m and all sightseeing routes');
+}
 Object.assign(city,{mapData:data,labels:['Test Kafe'],tramLine:[],trafficRoads:[],walkRoads:[],keys:new Set(),x:0,z:0,yaw:0,actorYaw:0,pitch:0,speed:0,driving:false,third:false,car:{x:0,z:0,yaw:0},mission:0,clock:0,jump:0,jumpV:0,paused:false,quality:1,cat:false});
 city.initSimulation();
 assert(city.third);
@@ -188,22 +212,22 @@ assert(turnLeft.yaw< -1.8&&turnLeft.actorYaw===turnLeft.yaw,'Turning must also w
 const turnArrows=pedestrian();turnArrows.keys.add('arrowright');for(let i=0;i<60;i++)turnArrows.update(1/60);
 assert(Math.abs(turnArrows.yaw-turnRight.yaw)<.001,'Arrow keys and D should turn at the same rate');
 const road=(id,points,tags={})=>({id,points,name:'Deneme Sokak '+id,type:'residential',width:7,bridge:false,tags});
-const network={...data,roads:[road(1001,[[0,0],[100,0]]),road(1002,[[100,0],[100,100]])]};
+const network={...data,waters:[],rivers:[],buildings:[],roads:[road(1001,[[0,0],[100,0]]),road(1002,[[100,0],[100,100]])]};
 const streetRoute=findStreetRoute(network,[10,0],[100,90]);
 assert(streetRoute&&streetRoute.meters===180,'Routes must follow the connected corner, not a straight diagonal');
 assert(streetRoute.points.every((p,i)=>i===0||Math.abs(p[0]-streetRoute.points[i-1][0])<.001||Math.abs(p[1]-streetRoute.points[i-1][1])<.001));
 const shortRoute=findStreetRoute(network,[10,2],[40,5]);
 assert(shortRoute&&shortRoute.meters===30&&Math.abs(shortRoute.access[0]-40)<.001,'Stops must snap to the road segment, not a distant road endpoint');
-const oneWay={...data,roads:[road(1003,[[0,0],[100,0]],{oneway:'yes'})]};
+const oneWay={...data,waters:[],rivers:[],buildings:[],roads:[road(1003,[[0,0],[100,0]],{oneway:'yes'})]};
 assert.equal(findStreetRoute(oneWay,[80,0],[20,0],true),null,'Driving must obey one-way streets');
 assert.equal(findStreetRoute(oneWay,[20,0],[80,0],true).meters,60);
 assert.equal(findStreetRoute(oneWay,[80,0],[20,0],false).meters,60,'Walking may use the other direction');
-const junction={...data,roads:[road(1004,[[0,0],[100,0]],{oneway:'yes'}),road(1005,[[0,0],[0,100]])]};
+const junction={...data,waters:[],rivers:[],buildings:[],roads:[road(1004,[[0,0],[100,0]],{oneway:'yes'}),road(1005,[[0,0],[0,100]])]};
 assert.equal(findStreetRoute(junction,[0,0],[0,80],true).meters,80,'Starting at a junction must permit another outgoing street');
-const pedestrianNetwork={...data,roads:[road(1006,[[0,0],[100,0]]),{...road(1007,[[100,0],[100,100]]),type:'footway'}]};
+const pedestrianNetwork={...data,waters:[],rivers:[],buildings:[],roads:[road(1006,[[0,0],[100,0]]),{...road(1007,[[100,0],[100,100]]),type:'footway'}]};
 assert.equal(findStreetRoute(pedestrianNetwork,[10,0],[100,90],false).access[1],90);
 assert.equal(findStreetRoute(pedestrianNetwork,[10,0],[100,90],true).access[1],0,'Cars must target the reachable street, not drive along a footpath');
-const disconnected={...data,roads:[road(1008,[[0,0],[100,0]]),road(1009,[[200,0],[200,100]])]};
+const disconnected={...data,waters:[],rivers:[],buildings:[],roads:[road(1008,[[0,0],[100,0]]),road(1009,[[200,0],[200,100]])]};
 assert.equal(findStreetRoute(disconnected,[10,0],[200,90]),null,'Disconnected streets must not get a fabricated route');
 assert.equal(placeCategory('cafe'),'Yeme içme');assert.equal(placeCategory('museum'),'Kültür');
 const destination={id:808,x:100,z:90,name:'Deneme kafe',type:'cafe',tags:{opening_hours:'Mo-Fr 09:00-18:00'}};
