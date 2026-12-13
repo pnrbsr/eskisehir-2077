@@ -1,0 +1,337 @@
+.winter .guide-launch {
+  position: absolute;
+  z-index: 7;
+  left: 3%;
+  top: 192px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: linear-gradient(135deg, #5c221d, #3a1716);
+  border: 1px solid #e6b45a;
+  color: #fff6e4;
+  padding: 9px 13px;
+  border-radius: 4px;
+  font: bold 9px monospace;
+  letter-spacing: 1px;
+  box-shadow: 0 4px 18px rgba(45, 16, 12, 0.32);
+}
+.winter .guide-launch:hover {
+  background: linear-gradient(135deg, #742b24, #4c1d1b);
+  border-color: #ffd782;
+}
+.guide-launch kbd {
+  padding: 3px 6px;
+  background: rgba(255, 224, 158, 0.18);
+  color: #ffd988;
+  border-color: rgba(242, 194, 102, 0.55);
+}
+.guide-launch > span {
+  margin-left: 6px;
+  font: 8px monospace;
+  color: #f3c879;
+}
+
+.winter .guide-overlay {
+  background: rgba(16, 30, 42, 0.65);
+  backdrop-filter: blur(6px);
+  padding: 28px;
+  overflow: auto;
+}
+.guide-modal {
+  width: 980px;
+  max-width: 100%;
+  max-height: 90dvh;
+  background: #f9f6f0;
+  color: #243742;
+  border: 1px solid #d8c8ae;
+  border-radius: 8px;
+  box-shadow: 0 25px 100px rgba(8, 16, 28, 0.48);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.guide-modal .panel-close {
+  z-index: 2;
+  color: #5c3a28 !important;
+  right: 14px;
+  top: 10px;
+}
+.guide-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 26px 34px 20px;
+  border-bottom: 1px solid #e4d8c4;
+  background: linear-gradient(120deg, #fffaf0, #f4ece0);
+  gap: 20px;
+}
+.guide-heading .panel-eyebrow {
+  color: #9e4b22;
+  font: 800 8px monospace;
+  letter-spacing: 2.2px;
+}
+.guide-heading h2 {
+  font: 800 32px/1.1 "Segoe UI", Arial, sans-serif;
+  color: #2c1e18;
+  margin: 8px 0 0;
+  letter-spacing: -0.8px;
+}
+.guide-passport {
+  text-align: right;
+  margin-right: 26px;
+  min-width: 130px;
+}
+.guide-passport b {
+  font: 800 28px "Segoe UI", Arial, sans-serif;
+  color: #b5651d;
+}
+.guide-passport span {
+  display: block;
+  font: 700 7px monospace;
+  letter-spacing: 1.4px;
+  color: #6b5442;
+  margin: 2px 0;
+}
+.guide-passport small {
+  font: 9px monospace;
+  color: #9e6b36;
+}
+
+.guide-body {
+  display: grid;
+  grid-template-columns: 43% 57%;
+  min-height: 360px;
+  overflow: hidden;
+  flex: 1;
+}
+.guide-sidebar {
+  padding: 20px;
+  border-right: 1px solid #e2d8c7;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #f5efe4;
+}
+.guide-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.guide-tabs button {
+  background: #fffdf8;
+  border: 1px solid #d5c5ad;
+  padding: 7px 10px;
+  color: #5c4938;
+  font: 700 10px "Segoe UI", Arial, sans-serif;
+  border-radius: 4px;
+}
+.guide-tabs button.selected {
+  background: #7c2d23;
+  border-color: #7c2d23;
+  color: #fff8ea;
+}
+.guide-list {
+  overflow-y: auto;
+  max-height: 48vh;
+  scrollbar-width: thin;
+}
+.guide-list > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 11px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom-color: #e4d9c8;
+  padding: 12px 9px;
+  text-align: left;
+  color: #2b2622;
+}
+.guide-list > button.selected {
+  background: #fff9ee;
+  border-color: #d6a45e;
+  border-radius: 5px;
+}
+.guide-list > button:hover {
+  background: #fbf4e6;
+}
+.guide-pin {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #7c2d23;
+  color: #ffd57a;
+  font-size: 13px;
+  flex: none;
+}
+.guide-pin.done {
+  background: #23684a;
+  color: #ffffff;
+}
+.guide-list strong {
+  display: block;
+  font: 700 12px "Segoe UI", Arial, sans-serif;
+  line-height: 1.35;
+}
+.guide-list small {
+  display: block;
+  font: 9px monospace;
+  color: #7b6652;
+  margin-top: 3px;
+}
+.guide-list > button > b {
+  margin-left: auto;
+  color: #a68255;
+  font-size: 15px;
+}
+
+.guide-detail {
+  padding: 28px 34px;
+  overflow-y: auto;
+  max-height: 62vh;
+}
+.guide-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.guide-tag {
+  font: 800 9px monospace;
+  letter-spacing: 1px;
+  padding: 5px 10px;
+  border-radius: 4px;
+}
+.guide-status {
+  font: 700 9px monospace;
+  letter-spacing: 1px;
+  color: #8c5a2b;
+}
+.guide-detail h3 {
+  font: 800 30px/1.12 "Segoe UI", Arial, sans-serif;
+  color: #251b16;
+  margin: 14px 0 6px;
+  letter-spacing: -0.6px;
+}
+.guide-area {
+  font: 700 10px monospace;
+  letter-spacing: 1px;
+  color: #7c6756;
+  margin-bottom: 18px;
+}
+.guide-specialty-box {
+  background: #fffdf7;
+  border: 1px solid #e4d7c1;
+  border-left: 4px solid #7c2d23;
+  padding: 14px 16px;
+  border-radius: 4px;
+  margin-bottom: 18px;
+}
+.guide-specialty-box small {
+  display: block;
+  font: 700 8px monospace;
+  letter-spacing: 1.4px;
+  color: #9e6b36;
+  margin-bottom: 4px;
+}
+.guide-specialty-box strong {
+  display: block;
+  font: 800 17px "Segoe UI", Arial, sans-serif;
+  color: #2b1f18;
+}
+.guide-menu-line {
+  font: 700 10px monospace;
+  color: #6b5542;
+  margin-top: 6px;
+  letter-spacing: 0.6px;
+}
+.guide-tip {
+  font: 13px/1.75 "Segoe UI", Arial, sans-serif;
+  color: #3d352e;
+  margin: 0 0 18px;
+}
+.guide-crowd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 11px/1.5 "Segoe UI", Arial, sans-serif;
+  color: #4f3a29;
+  background: #f5ebd8;
+  border: 1px solid #e2cba3;
+  padding: 10px 13px;
+  border-radius: 4px;
+  margin-bottom: 20px;
+}
+.guide-crowd > span {
+  color: #d95d1e;
+  font-size: 12px;
+}
+.guide-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.guide-btn-primary,
+.guide-btn-go {
+  border: 0;
+  padding: 14px 16px;
+  border-radius: 4px;
+  font: 800 10px monospace !important;
+  letter-spacing: 1.2px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.guide-btn-primary {
+  background: #226a75;
+  color: #ffffff !important;
+}
+.guide-btn-primary:hover {
+  background: #1a545e;
+}
+.guide-btn-go {
+  background: #8c2c22;
+  color: #fff6e5 !important;
+}
+.guide-btn-go:hover {
+  background: #a8372b;
+}
+
+@media (max-width: 700px) {
+  .winter .guide-launch {
+    left: 18px;
+    top: 142px;
+    max-width: 56vw;
+    font-size: 7px;
+    gap: 6px;
+    padding: 7px 9px;
+  }
+  .guide-launch > span {
+    display: none;
+  }
+  .guide-body {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .guide-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid #e2d8c7;
+    flex: none;
+  }
+  .guide-list {
+    max-height: 165px;
+  }
+  .guide-detail {
+    padding: 20px;
+    max-height: none;
+  }
+  .guide-actions {
+    grid-template-columns: 1fr;
+  }
+}
