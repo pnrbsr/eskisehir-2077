@@ -8,6 +8,15 @@ export const esparkChimney={
   approach:[-685.63,-800.97] as P,
 };
 
+export const centralLandmarks={
+  ecan:{id:271072865,name:'Ecan AVM · Eski Kanatlı',position:[-459.9,-318.38],approach:[-418,-315],height:18.6},
+  tasbasi:{id:273506164,name:'Taşbaşı Çarşısı',position:[-99.27,431.98],approach:[-94.84,392.1],height:12.4},
+  resadiye:{id:308893738,name:'Reşadiye Camii',position:[-194.7,544.69],approach:[-176,501],height:12.4},
+} as const;
+export const centralLandmarksById=new Map<number,typeof centralLandmarks[keyof typeof centralLandmarks]>(
+  Object.values(centralLandmarks).map(place=>[place.id,place]),
+);
+
 // Street-facing facade anchors in game metres, independent of OSM POI centroids.
 // [id,slug,name,x,z,yaw,width,colour,street,number,kind]
 export const venues=[

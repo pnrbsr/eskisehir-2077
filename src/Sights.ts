@@ -1,4 +1,6 @@
-import {esparkChimney} from './LocalPlaces';
+import {centralLandmarks,esparkChimney} from './LocalPlaces';
+
+const {ecan,tasbasi,resadiye}=centralLandmarks;
 
 // Projected map coordinates. The approach point is chosen independently of
 // the landmark centre so a visit never requires walking inside a building.
@@ -12,6 +14,9 @@ export const sights = [
   [11944322669,'gondol','Porsuk Gondol İskelesi','Adalar',-114.14,-87.63,'Nehir kıyısı','İskeleye yaklaş ve U ya da E ile gondola bin. Yaklaşık 53 saniyelik tur sonunda aynı iskeleye dönersin.'],
   [271072740,'haller','Haller Gençlik Merkezi','Eskibağlar',-523.73,-574.55,'Tarihî hal binası','Eski sebze ve meyve halinin tuğla cephesini incele. Buradan Espark’a yürüyebilirsin.'],
   [esparkChimney.id,'espark-baca',esparkChimney.name,'Eskibağlar',esparkChimney.x,esparkChimney.z,'Sanayi mirası','Espark’ın Bağlar girişindeki tuğla baca, burada üretim yapan Kurt Kiremit Fabrikası’nın izini taşıyor.'],
+  [ecan.id,'ecan',ecan.name,'Doktorlar Caddesi',...ecan.position,'Buluşma noktası','Eski Kanatlı’nın taş cephesi ve ECAN tabelası, Doktorlar Caddesi’nden yürürken görülebilir.'],
+  [tasbasi.id,'tasbasi',tasbasi.name,'Arifiye',...tasbasi.position,'Çarşı ve kuyumcular','Banka Caddesi tarafından vitrinlerin sıralandığı Taşbaşı girişine yaklaş.'],
+  [resadiye.id,'resadiye',resadiye.name,'Arifiye',...resadiye.position,'Şehir silueti','Reşadiye Caddesi’nden caminin ana kubbesini ve iki şerefeli minarelerini görebilirsin.'],
   [265280153,'devrim','TÜRASAŞ Devrim Arabaları Müzesi','Hoşnudiye',-1435.89,187.16,'Sanayi tarihi','Demiryolu atölyelerinin bulunduğu bölgede Devrim otomobilinin hikâyesini keşfet.'],
   [273507558,'arkeoloji','ETİ Arkeoloji Müzesi','Odunpazarı',-504.22,1156.64,'Arkeoloji','Eskişehir çevresindeki kazılardan gelen eserlerin sergilendiği müze.'],
   [4899624123,'balmumu','Yılmaz Büyükerşen Balmumu Heykeller Müzesi','Odunpazarı',258.63,1224.88,'Balmumu heykeller','Yanındaki Çağdaş Cam Sanatları Müzesi ile birlikte gezebilirsin.'],
@@ -23,10 +28,11 @@ export const sights = [
   [308879113,'kursunlu','Kurşunlu Külliyesi ve Camii','Odunpazarı',570,1460.65,'Osmanlı mimarisi','Külliyenin merkezindeki kubbe ve minareyi bul. Lületaşı Müzesi de burada.'],
   [-260022,'luletasi','Lületaşı Müzesi','Odunpazarı',494.08,1474.66,'Lületaşı işçiliği','Kurşunlu Külliyesi içindeki müzede Eskişehir’in beyaz taşından yapılan eserler sergileniyor.'],
 ] as const;
-export const approaches:Record<typeof sights[number][1],[number,number]>={
+export const approaches:Record<typeof sights[number][1],readonly [number,number]>={
   kalyon:[-3906.2,1485.3],deney:[-3879.1,1209.3],uzay:[-3881.9,1116.4],
   japon:[-3925,829.2],minyatur:[-3742.2,1248.8],gondol:[-113.7,-88.7],haller:[-499.5,-595.3],
   'espark-baca':esparkChimney.approach,
+  ecan:ecan.approach,tasbasi:tasbasi.approach,resadiye:resadiye.approach,
   devrim:[-1438.2,177.6],arkeoloji:[-503.7,1219],balmumu:[259.2,1212.7],cam:[217.2,1218.5],
   omm:[272.6,1268.3],kurtulus:[379.6,1285.8],evler:[417,1240.3],atlihan:[404.5,1355.9],
   kursunlu:[552.3,1480.1],luletasi:[494.3,1474.6],

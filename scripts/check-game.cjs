@@ -316,6 +316,31 @@ if(process.argv.includes('--pilot')){
   assert(loadedGame.blockedBuilding(esparkChimney.x,esparkChimney.z,.4,15),'The Espark chimney is solid above street level');
   const promenade = loadedMap.roads.find(road => road.id === 718618155);
   assert(md.nearPath(esparkChimney.approach,promenade.points)<.1,'The chimney viewpoint must be on the Espark sidewalk');
+  const {centralLandmarks}=load('LocalPlaces');
+  const centralPlaces=Object.values(centralLandmarks);
+  const landmarks=new Set(centralPlaces.map(place=>place.id));
+  const {Scene,Box3}=require('three');
+  const scene=new Scene(),resources=[];
+  const originalDocument=global.document;
+  global.document={createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){}})})};
+  try{
+    const {buildLandmarks}=load('CityLandmarks');
+    const buildings=loadedMap.buildings.filter(building=>landmarks.has(building.id));
+    buildLandmarks(scene,{...loadedMap,buildings,pois:[],roads:[],terrain:undefined},resources);
+    const solids=scene.children.filter(mesh=>mesh.material?.vertexColors);
+    assert.equal(solids.length,3,'Each central landmark needs its own batch for culling');
+    for(const [i,place] of centralPlaces.entries()){
+      const [x,z]=place.position;
+      const bounds=new Box3().setFromObject(solids[i]);
+      assert(x>=bounds.min.x&&x<=bounds.max.x&&z>=bounds.min.z&&z<=bounds.max.z,
+        place.name+' must render at its real footprint');
+      assert(bounds.max.y>=(place===centralLandmarks.resadiye?40:place.height),
+        place.name+' must retain its street-level silhouette');
+    }
+  }finally{
+    global.document=originalDocument;
+    for(const resource of resources)resource.dispose();
+  }
   console.log('PASS: Altınışık to Kırım Tatar, '+route.meters+' m and all sightseeing routes');
 }
 {

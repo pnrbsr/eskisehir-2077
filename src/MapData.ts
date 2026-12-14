@@ -1,4 +1,4 @@
-import {venues,attached,footprint,venueFootprintId,esparkChimney} from './LocalPlaces.ts';
+import {venues,attached,footprint,venueFootprintId,esparkChimney,centralLandmarksById} from './LocalPlaces.ts';
 import {validElevationGrid} from './Terrain.ts';
 import type {ElevationGrid} from './Terrain.ts';
 export type P=[number,number];
@@ -220,7 +220,10 @@ const buildings=data.buildings
     for(const {road,segments} of sumerCorrections.get(building.id)??[]){
       footprint=clearSumerStreet(footprint,road,segments);
     }
-    return {...footprint,...buildingProfile(footprint.tags||{},footprint.points)};
+    const landmark=centralLandmarksById.get(footprint.id);
+    const profile=landmark?{height:landmark.height,levels:Math.round(landmark.height/3.1)}
+      :buildingProfile(footprint.tags||{},footprint.points);
+    return {...footprint,...profile};
   });
 const roads=data.roads.map(road=>({...road,width:roadWidth(road.tags||{},road.type)}));
 // The mapped southern bridge ends several metres before the mapped riverbank.
@@ -237,7 +240,8 @@ const waters=[...new Map(data.waters.map(ring=>[JSON.stringify(ring),ring])).val
 const hasPapagan=data.pois.some(p=>p.id===4244682597);
 const pois=data.pois.filter(p=>!hasPapagan||p.id!==11944304870).map(p=>p.tags?.wikidata==='Q6070729'
   ? {...p,name:'TCDD Eskişehir Garı · YHT İstasyonu',x:-955.48,z:-345.26}
-  : p.id===207891035 && p.type==='mall' ? {...p,x:-708,z:-662} : p);
+  : p.id===207891035 && p.type==='mall' ? {...p,x:-708,z:-662}
+  : centralLandmarksById.has(p.id) ? {...p,name:centralLandmarksById.get(p.id)!.name} : p);
 const [ux,uz]=project(39.7806108,30.5113662);
 const [ax,az]=project(39.7818821,30.509453);
 if(buildings.some(b=>b.id===207891035)){

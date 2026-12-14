@@ -1,8 +1,8 @@
 import * as T from 'three';
-import {nearPath} from './MapData';
+import {buildingOutline,nearPath,segmentDistance} from './MapData';
 import {terrainSampler} from './Terrain';
-import {venues,stairs,attached,isLocalKonak,esparkChimney} from './LocalPlaces';
-import type {MapData} from './MapData';
+import {venues,stairs,attached,isLocalKonak,esparkChimney,centralLandmarks} from './LocalPlaces';
+import type {Building,MapData,P} from './MapData';
 
 // Batch the solid parts of each landmark into one static mesh.
 function batch(){
@@ -49,15 +49,17 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
     const p=place(o,x,y,z);p.scale.set(w,h,d);
     parts.add(new T.SphereGeometry(1,12,8),c,p);
   }
-  function label(o:T.Object3D,text:string,w:number,h:number,y:number,z:number,bg:string,fg:string){
+  function label(o:T.Object3D,text:string,w:number,h:number,y:number,z:number,bg:string|null,fg:string){
     const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=192;
     const ctx=canvas.getContext('2d')!;
-    ctx.fillStyle=bg;ctx.fillRect(0,0,1024,192);
-    ctx.strokeStyle=fg;ctx.lineWidth=4;ctx.strokeRect(10,10,1004,172);
+    if(bg){
+      ctx.fillStyle=bg;ctx.fillRect(0,0,1024,192);
+      ctx.strokeStyle=fg;ctx.lineWidth=4;ctx.strokeRect(10,10,1004,172);
+    }
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 134px Arial';
     ctx.fillStyle=fg;ctx.fillText(text,512,102,948);
     const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
-    const face=new T.MeshBasicMaterial({map}),geo=new T.PlaneGeometry(w,h);
+    const face=new T.MeshBasicMaterial({map,transparent:bg===null,alphaTest:bg===null?.25:0}),geo=new T.PlaneGeometry(w,h);
     resources.push(face,geo,map);
     const sign=new T.Mesh(geo,face);
     o.updateWorldMatrix(true,false);sign.applyMatrix4(o.matrixWorld);
@@ -67,6 +69,28 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
     const geo=parts.finish();resources.push(geo);
     const mesh=new T.Mesh(geo,mat);mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);
     parts=batch();root.clear();
+  }
+  function buildingShell(building:Building,wallColor:number,roofColor:number){
+    const outline=buildingOutline(building.points);
+    const [minX,minZ,maxX,maxZ]=building.bounds;
+    const x0=(minX+maxX)/2,z0=(minZ+maxZ)/2;
+    const base=place(root,x0,0,z0);
+    const shape=new T.Shape(outline.map(([x,z])=>new T.Vector2(x-x0,z0-z)));
+    const body=new T.ExtrudeGeometry(shape,{depth:building.height,bevelEnabled:false});
+    body.rotateX(-Math.PI/2);
+    parts.add(body,wallColor,base);
+    const roof=new T.ShapeGeometry(shape);
+    roof.rotateX(-Math.PI/2);
+    parts.add(roof,roofColor,place(base,0,building.height+.025,0));
+    return outline.slice(1).map((b,i)=>{
+      const a=outline[i];
+      return {a,b,length:Math.hypot(b[0]-a[0],b[1]-a[1]),
+        wall:place(base,(a[0]+b[0])/2-x0,0,(a[1]+b[1])/2-z0,Math.atan2(b[1]-a[1],a[0]-b[0]))};
+    });
+  }
+  function arch(o:T.Object3D,x:number,y:number,z:number,w:number,h:number,color:number){
+    box(o,x,y+(h-w/2)/2,z,w,h-w/2,.13,color);
+    oval(o,x,y+h-w/2,z,w/2,w/2,.075,color);
   }
   function figure(parent:T.Object3D,c:number,pose:'relief'|'top'|'open'){
     const dark=pose==='open'?0x40352f:c;
@@ -302,6 +326,134 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
     }
     finish();
   }
+  const ecan=data.buildings.find(b=>b.id===centralLandmarks.ecan.id);
+  if(ecan){
+    const walls=buildingShell(ecan,0xcbba9a,0x777776);
+    const entryPoint:P=[-433.2,-316];
+    const entrance=walls.reduce((best,edge)=>segmentDistance(entryPoint,edge.a,edge.b)<
+      segmentDistance(entryPoint,best.a,best.b)?edge:best);
+    for(const edge of walls){
+      const {wall,length}=edge;
+      if(length<3)continue;
+      for(const [y,h,d] of [[5.4,.38,.48],[6.02,.26,.64],[16.55,.32,.72],[17.18,.46,1.08]]){
+        box(wall,0,y,.12,length,h,d,0xded0b4);
+      }
+      for(let y=.76;y<16.5;y+=.79)box(wall,0,y,.018,length,.022,.031,0xb8a88b);
+      const bays=edge===entrance?1:Math.max(1,Math.floor(length/6.5));
+      const spacing=length/bays;
+      for(let i=0;i<bays;i++){
+        const x=(i+.5)*spacing-length/2;
+        const w=Math.min(spacing*.62,edge===entrance?5.8:3.6);
+        box(wall,x,2.05,.06,w,3.65,.15,0x314650);
+        for(const side of [-1,1]){
+          box(wall,x+side*(w/2+.18),11.53,.18,.34,10.1,.39,0xdccd9f);
+        }
+        arch(wall,x,6.77,.23,w,8.9,0x426470);
+        box(wall,x,10.65,.34,.11,7.7,.13,0xb3af9f);
+        for(const y of [8.8,11.1,13.4])box(wall,x,y,.34,w,.12,.13,0xb3af9f);
+      }
+    }
+    const wall=entrance.wall;
+    box(wall,0,4.12,.65,9.1,.55,1.5,0x6d634f);
+    box(wall,0,3.85,.7,9.25,.1,1.55,0xc0ab86);
+    label(wall,'ECAN',7.8,1.8,5.25,1.43,null,'#f9f5f0');
+    label(wall,'ALIŞVERİŞ MERKEZİ',8.3,.55,4.09,1.43,null,'#f9f5f0');
+    finish();
+  }
+
+  const bazaar=data.buildings.find(b=>b.id===centralLandmarks.tasbasi.id);
+  if(bazaar){
+    const walls=buildingShell(bazaar,0xc6aa89,0x8e5847);
+    const streetPoint:P=[-94.84,392.1];
+    const entrance=walls.reduce((best,edge)=>segmentDistance(streetPoint,edge.a,edge.b)<
+      segmentDistance(streetPoint,best.a,best.b)?edge:best);
+    const canvasColors=[0x7c3236,0xccaa68,0x59745b,0x9a6847];
+    for(const {wall,length} of walls){
+      box(wall,0,3.85,.1,length,.34,.34,0xdfc9a7);
+      box(wall,0,8,.16,length,.27,.46,0xd5b89a);
+      const bays=Math.max(1,Math.round(length/5.1));
+      const spacing=length/bays;
+      for(let i=0;i<bays;i++){
+        const x=(i+.5)*spacing-length/2;
+        const w=spacing*.84;
+        const plaster=[0xc9b197,0xc7a58b,0xd3c0a1,0xcab197][Math.floor(i/2)%4];
+        box(wall,x,7.93,.047,spacing-.1,8.15,.1,plaster);
+        box(wall,x-spacing/2+.07,7.9,.14,.14,8.15,.22,0xe0ccb1);
+        box(wall,x,1.53,.08,w,2.88,.2,0x433932);
+        box(wall,x,1.63,.21,w-.4,2.47,.16,0x8d7950);
+        const dividers=i%3===0?[0]:[-w*.24,w*.24];
+        for(const divider of dividers)box(wall,x+divider,1.54,.32,.12,2.92,.13,0xb8a68a);
+        box(wall,x,3.18,.21,w,.54,.29,0x55453a);
+        const awning=place(wall,x,2.91,.78);
+        awning.rotation.x=.23;
+        for(let stripe=0;stripe<7;stripe++){
+          box(awning,w*(stripe-3)/7,0,0,w/7,.095,1.23,stripe%2?0xe0cba7:canvasColors[i%4]);
+        }
+        for(const y of [5.85,9.92]){
+          box(wall,x,y,.12,w*.58,2,.19,0x745c4b);
+          box(wall,x,y,.24,w*.49,1.74,.12,0x40535c);
+          box(wall,x,y-.99,.3,w*.64,.13,.37,0xe7cba4);
+        }
+      }
+    }
+    label(entrance.wall,'TAŞBAŞI ÇARŞISI',10,1.16,4.72,.33,'#513d32','#fbebcb');
+    finish();
+  }
+
+  const resadiye=data.buildings.find(b=>b.id===centralLandmarks.resadiye.id);
+  if(resadiye){
+    const stone=0xc8977e,trim=0xd7be96,lead=0x61767e,glass=0x384a51;
+    const walls=buildingShell(resadiye,stone,0x9a7e74);
+    const frontPoint:P=[-199,519];
+    const front=walls.reduce((best,edge)=>segmentDistance(frontPoint,edge.a,edge.b)<
+      segmentDistance(frontPoint,best.a,best.b)?edge:best);
+    const [cx,cz]=centralLandmarks.resadiye.position;
+    const shrine=place(root,cx,0,cz,front.wall.rotation.y);
+    const dome=(parent:T.Object3D,x:number,y:number,z:number,r:number,rise:number)=>{
+      const cap=place(parent,x,y,z);
+      cap.scale.set(r,rise,r);
+      parts.add(new T.SphereGeometry(1,28,12,0,Math.PI*2,0,Math.PI/2),lead,cap);
+    };
+    box(shrine,0,14,0,25,4,24,stone);
+    const gable=new T.Shape().moveTo(-8,12.45).quadraticCurveTo(-4.7,15.2,0,16.05)
+      .quadraticCurveTo(4.7,15.2,8,12.45).closePath();
+    parts.add(new T.ShapeGeometry(gable),trim,place(shrine,0,0,12.045));
+    for(let i=-3;i<=3;i++)arch(shrine,i*1.76,12.62,12.13,.82,2.78-Math.abs(i)*.46,glass);
+    parts.add(new T.CylinderGeometry(10.6,10.8,3.45,36),stone,place(shrine,0,17.65,0));
+    dome(shrine,0,19.3,0,10.75,7.1);
+    parts.add(new T.ConeGeometry(.16,1.34,10),0xb99b54,place(shrine,0,27.06,0));
+    for(let i=0;i<16;i++){
+      const window=place(shrine,0,0,0,2*Math.PI*i/16);
+      arch(window,0,16.62,10.61,.87,2.21,glass);
+    }
+    for(const sideX of [-1,1])for(const sideZ of [-1,1])dome(shrine,sideX*11.5,15.8,sideZ*9.9,2.75,1.82);
+    for(const {wall,length} of walls){
+      box(wall,0,1.12,.06,length,.3,.26,trim);
+      box(wall,0,8.81,.16,length,.23,.36,trim);
+      for(let x=-length/2+3.2;x<length/2-1.7;x+=3.55){
+        for(const y of [3.05,6.24]){
+          arch(wall,x,y,.07,1.35,2.2,trim);
+          arch(wall,x,y+.16,.145,1.02,1.89,glass);
+        }
+      }
+    }
+    for(let x=-9;x<=9;x+=4.5)dome(front.wall,x,12.4,-2.65,2.35,1.56);
+    arch(front.wall,0,0,.21,3.2,4.55,trim);
+    arch(front.wall,0,.12,.3,2.5,3.95,0x4b3b32);
+    for(const x of [-front.length*.39,front.length*.39]){
+      const tower=place(front.wall,x,0,-2.7);
+      box(tower,0,3.35,0,3.45,6.7,3.45,trim);
+      parts.add(new T.CylinderGeometry(.94,1.31,28,18),trim,place(tower,0,19.4,0));
+      for(const y of [18.6,27.6]){
+        parts.add(new T.CylinderGeometry(1.92,1.12,.65,18),0xe0ccb0,place(tower,0,y,0));
+        parts.add(new T.CylinderGeometry(1.82,1.92,.29,18),0xd8c6ae,place(tower,0,y+.47,0));
+      }
+      parts.add(new T.ConeGeometry(1.02,7.7,18),lead,place(tower,0,37.15,0));
+      parts.add(new T.ConeGeometry(.1,.83,8),0xbb9b50,place(tower,0,41.34,0));
+    }
+    finish();
+  }
+
   const mall=data.buildings.find(b=>b.id===207891035);
   if(!mall)return;
   const shape=new T.Shape(mall.points.map(([x,z])=>new T.Vector2(x,-z)));

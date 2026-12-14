@@ -3,7 +3,7 @@ import {buildLandmarks} from './CityLandmarks';
 import {gondolaPose,gondolaStations} from './Gondola';
 import type {GondolaStation} from './Gondola';
 import {terrainSampler} from './Terrain';
-import {attached,isLocalKonak,venueFootprintId,venueIds,esparkChimney} from './LocalPlaces';
+import {attached,isLocalKonak,venueFootprintId,venueIds,esparkChimney,centralLandmarksById} from './LocalPlaces';
 import {addResidentialWall,residentialStyle} from './ResidentialFacade';
 import { TilesRenderer } from '3d-tiles-renderer';
 import { GoogleCloudAuthPlugin, GLTFExtensionsPlugin, TileCompressionPlugin, UnloadTilesPlugin } from '3d-tiles-renderer/plugins';
@@ -652,7 +652,7 @@ export class ThreeRenderer {
     }
 
     // Precompute street-facing shop signboards & Turkish street name signposts across the entire map
-    const modeledPoiIds = new Set(venueIds);
+    const modeledPoiIds = new Set([...venueIds,...centralLandmarksById.keys()]);
     for (const stop of this.tasteStops?.placed ?? []) {
       if (stop.facadePoiId !== undefined) modeledPoiIds.add(stop.facadePoiId);
     }
@@ -1426,7 +1426,7 @@ export class ThreeRenderer {
     }
 
     for (const building of data.buildings) {
-      if (castleBuildingIds.has(building.id)||building.id===207891035||building.id===SUMER_78_BUILDING_ID||building.id===esparkChimney.id
+      if (castleBuildingIds.has(building.id)||building.id===207891035||building.id===SUMER_78_BUILDING_ID||building.id===esparkChimney.id||centralLandmarksById.has(building.id)
         ||isLocalKonak(building)||modeledBuildings.has(building.id)) continue;
       const h = building.height;
       const outline = buildingOutline(building.points);
