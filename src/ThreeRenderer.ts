@@ -3,7 +3,7 @@ import {buildLandmarks} from './CityLandmarks';
 import {gondolaPose,gondolaStations} from './Gondola';
 import type {GondolaStation} from './Gondola';
 import {terrainSampler} from './Terrain';
-import {attached,isLocalKonak,venueFootprintId,venueIds} from './LocalPlaces';
+import {attached,isLocalKonak,venueFootprintId,venueIds,esparkChimney} from './LocalPlaces';
 import {addResidentialWall,residentialStyle} from './ResidentialFacade';
 import { TilesRenderer } from '3d-tiles-renderer';
 import { GoogleCloudAuthPlugin, GLTFExtensionsPlugin, TileCompressionPlugin, UnloadTilesPlugin } from '3d-tiles-renderer/plugins';
@@ -491,6 +491,7 @@ export class ThreeRenderer {
   eveningFacadeMats: THREE.MeshStandardMaterial[] = [];
   eveningShopMat: THREE.MeshStandardMaterial | null = null;
   jet: THREE.Group;
+  private jetPass?: {cycle:number;x:number;y:number;z:number;dx:number;dz:number};
 
   // Dynamic visual pools
   carPool = new Map<string, CarInstance>();
@@ -511,16 +512,16 @@ export class ThreeRenderer {
   routeKey = '';
   destBeacon: THREE.Group;
   snowNearPoints: THREE.Points;
-  snowNearBase: Float32Array;
   snowFarPoints: THREE.Points;
-  snowFarBase: Float32Array;
+  private readonly snowClock={value:0};
   waterMaterial: THREE.MeshPhysicalMaterial;
   disposables: { dispose(): void }[] = [];
   lastQuality = -1;
   lastEvening = false;
   reelsCapture = false;
   staticCells:StaticCell[]=[];
-  cullX=Infinity;cullZ=Infinity;cullAt=0;
+  cullX=Infinity;cullZ=Infinity;cullAt=0;cullRadius=0;
+  private readonly mobileQuery:MediaQueryList;
   viewportWidth=0;viewportHeight=0;viewportRatio=0;frameAt=0;frameMs=20;resolutionScale=1;autoAt=0;
   performanceStats={fps:0,drawCalls:0,triangles:0,pixelRatio:1};
   googleTiles: TilesRenderer | null = null;
@@ -540,7 +541,8 @@ export class ThreeRenderer {
     this.gondolaStops=gondolaStations(mapData);
     this.labels = labels;
 
-    const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
+    this.mobileQuery=window.matchMedia('(pointer: coarse), (max-width: 760px)');
+    const mobile=this.mobileQuery.matches;
     const reelsCapture=new URLSearchParams(window.location.search).get('reels')==='1';
     this.reelsCapture=reelsCapture;
     const renderer = new THREE.WebGLRenderer({
@@ -566,16 +568,26 @@ export class ThreeRenderer {
     scene.fog = new THREE.FogExp2(0xd2e1ee, 0.00172);
     this.scene = scene;
     this.jet = new THREE.Group();
-    const jetMat = new THREE.MeshBasicMaterial({color:0x263b4a});
-    const jetBody = new THREE.Mesh(new THREE.ConeGeometry(.85,8,6),jetMat);
-    jetBody.rotation.z = Math.PI / 2;
-    this.jet.add(jetBody);
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(3.8,.08,.42),jetMat);
-    wing.position.x = -1.1;
-    this.jet.add(wing);
-    const jetGlow = new THREE.Mesh(new THREE.SphereGeometry(.32,8,6),new THREE.MeshBasicMaterial({color:0xffa43a}));
-    jetGlow.position.x = -4.05;
-    this.jet.add(jetGlow);
+    const jetMat = new THREE.MeshBasicMaterial({color:0x364a5c,side:THREE.DoubleSide});
+    const glass = new THREE.MeshBasicMaterial({color:0x8aafc2});
+    const exhaust = new THREE.MeshBasicMaterial({color:0xffa43a});
+    this.disposables.push(jetMat,glass,exhaust);
+    const jetPart = (geometry:THREE.BufferGeometry,material:THREE.Material,x=0,y=0) => {
+      const mesh=new THREE.Mesh(geometry,material);
+      mesh.position.set(x,y,0);
+      this.jet.add(mesh);
+      this.disposables.push(geometry);
+      return mesh;
+    };
+    jetPart(new THREE.CylinderGeometry(.71,.52,8,12),jetMat,-.9).rotation.z=-Math.PI/2;
+    jetPart(new THREE.ConeGeometry(.71,2.9,12),jetMat,4.55).rotation.z=-Math.PI/2;
+    jetPart(new THREE.SphereGeometry(1,10,6),glass,1.75,.45).scale.set(1.4,.55,.57);
+    const wings=new THREE.Shape().moveTo(1.75,0).lineTo(-1.85,4.3).lineTo(-3.05,4.3)
+      .lineTo(-2.5,0).lineTo(-3.05,-4.3).lineTo(-1.85,-4.3).closePath();
+    jetPart(new THREE.ShapeGeometry(wings),jetMat).rotation.x=Math.PI/2;
+    const tail=new THREE.Shape().moveTo(-2.4,0).lineTo(-4.15,1.95).lineTo(-4.82,1.95).lineTo(-4.82,0).closePath();
+    jetPart(new THREE.ShapeGeometry(tail),jetMat,0,.36);
+    jetPart(new THREE.SphereGeometry(.29,8,6),exhaust,-4.97);
     this.jet.visible=false;
     scene.add(this.jet);
 
@@ -669,14 +681,10 @@ export class ThreeRenderer {
     this.destBeacon.visible = false;
     scene.add(this.destBeacon);
 
-    const snowNear = this.buildSnowLayer(3400, 34, 18, 0.22, 0.84);
-    this.snowNearPoints = snowNear.points;
-    this.snowNearBase = snowNear.base;
+    this.snowNearPoints = this.buildSnowLayer(840,34,18,0.22,0.84,3.1,1.8,0.7);
     scene.add(this.snowNearPoints);
 
-    const snowFar = this.buildSnowLayer(4600, 76, 28, 0.30, 0.74);
-    this.snowFarPoints = snowFar.points;
-    this.snowFarBase = snowFar.base;
+    this.snowFarPoints = this.buildSnowLayer(1060,76,28,0.30,0.74,2.4,1.4,0.5);
     scene.add(this.snowFarPoints);
   }
 
@@ -1418,7 +1426,7 @@ export class ThreeRenderer {
     }
 
     for (const building of data.buildings) {
-      if (castleBuildingIds.has(building.id)||building.id===207891035||building.id===SUMER_78_BUILDING_ID
+      if (castleBuildingIds.has(building.id)||building.id===207891035||building.id===SUMER_78_BUILDING_ID||building.id===esparkChimney.id
         ||isLocalKonak(building)||modeledBuildings.has(building.id)) continue;
       const h = building.height;
       const outline = buildingOutline(building.points);
@@ -3203,13 +3211,12 @@ export class ThreeRenderer {
     return g;
   }
 
-  private buildSnowLayer(count: number, span: number, height: number, size: number, opacity: number) {
-    const base = new Float32Array(count * 3);
+  private buildSnowLayer(count:number,span:number,height:number,size:number,opacity:number,fallSpeed:number,windX:number,windZ:number) {
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      base[i * 3] = (Math.random() - 0.5) * span;
-      base[i * 3 + 1] = Math.random() * height;
-      base[i * 3 + 2] = (Math.random() - 0.5) * span;
+      positions[i * 3] = (Math.random() - 0.5) * span;
+      positions[i * 3 + 1] = Math.random() * height;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * span;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -3221,39 +3228,32 @@ export class ThreeRenderer {
       opacity,
       depthWrite: false,
     });
+    const volume={value:new THREE.Vector2(span,height)};
+    const velocity={value:new THREE.Vector3(windX,-fallSpeed,windZ)};
+    // Keep standard point sizing, texture blending and fog. Move only the particle positions on the GPU.
+    mat.onBeforeCompile=shader=>{
+      shader.uniforms.snowClock=this.snowClock;
+      shader.uniforms.snowVolume=volume;
+      shader.uniforms.snowVelocity=velocity;
+      shader.vertexShader=`
+        uniform float snowClock;
+        uniform vec2 snowVolume;
+        uniform vec3 snowVelocity;
+      `+shader.vertexShader.replace('#include <begin_vertex>',`
+        float phase=float(gl_VertexID)*2.1;
+        vec3 drift=position+snowClock*snowVelocity;
+        drift.x+=sin(snowClock*1.15+phase)*1.1;
+        drift.z+=cos(snowClock*.95+phase)*1.1;
+        vec3 sizeOfVolume=snowVolume.xyx;
+        vec3 volumeOrigin=cameraPosition-vec3(snowVolume.x*.5,4.0,snowVolume.x*.5);
+        volumeOrigin.y=max(.15,volumeOrigin.y);
+        vec3 transformed=volumeOrigin+mod(drift-volumeOrigin,sizeOfVolume);
+      `);
+    };
     this.disposables.push(geo, mat);
     const points = new THREE.Points(geo, mat);
     points.frustumCulled = false;
-    return { points, base };
-  }
-
-  private updateSnowLayer(
-    points: THREE.Points,
-    base: Float32Array,
-    cx: number,
-    cy: number,
-    cz: number,
-    span: number,
-    height: number,
-    fallSpeed: number,
-    windX: number,
-    windZ: number,
-    t: number,
-  ) {
-    const posAttr = points.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const arr = posAttr.array as Float32Array;
-    const half = span / 2;
-    const minY = Math.max(0.15, cy - 4);
-    const limit=Math.min(base.length,points.geometry.drawRange.count*3);
-    for (let i = 0; i < limit; i += 3) {
-      const bx = base[i] + t * windX + Math.sin(t * 1.15 + i * 0.7) * 1.1;
-      const by = base[i + 1] - t * fallSpeed;
-      const bz = base[i + 2] + t * windZ + Math.cos(t * 0.95 + i * 0.7) * 1.1;
-      arr[i] = cx + ((((bx - cx + half) % span) + span) % span) - half;
-      arr[i + 1] = minY + ((((by - minY) % height) + height) % height);
-      arr[i + 2] = cz + ((((bz - cz + half) % span) + span) % span) - half;
-    }
-    posAttr.clearUpdateRanges();posAttr.addUpdateRange(0,limit);posAttr.needsUpdate = true;
+    return points;
   }
 
   private updateRouteMesh(points: P[] | null) {
@@ -3323,19 +3323,30 @@ export class ThreeRenderer {
     }
   }
 
+  private updateJet(state: RenderFrameState) {
+    const cycle=Math.floor(state.clock/52), elapsed=state.clock%52-8;
+    this.jet.visible=elapsed>=0&&elapsed<14;
+    if(this.jet.visible){
+      if(this.jetPass?.cycle!==cycle){
+        const {playerX,playerZ,playerYaw,eye}=state;
+        const sin=Math.sin(playerYaw),cos=Math.cos(playerYaw),direction=cycle%2?-1:1;
+        this.jetPass={cycle,x:playerX+sin*300,y:eye[1]+112,z:playerZ-cos*300,
+          dx:cos*direction,dz:sin*direction};
+      }
+      const {x,y,z,dx,dz}=this.jetPass;
+      const travel=(elapsed/14-.5)*1240;
+      this.jet.position.set(x+dx*travel,y,z+dz*travel);
+      this.jet.rotation.y=-Math.atan2(dz,dx);
+    }
+  }
+
   render(state: RenderFrameState) {
     const canvas = this.renderer.domElement;
-    const jetCycle = state.clock % 52;
-    this.jet.visible = jetCycle > 12 && jetCycle < 31;
-    if(this.jet.visible){
-      const t=(jetCycle-12)/19;
-      this.jet.position.set(state.playerX-520+1040*t,155,state.playerZ-260+Math.sin(t*Math.PI)*90);
-      this.jet.rotation.y=Math.PI*.5+Math.atan2(90*Math.PI*Math.cos(t*Math.PI)/19,1040/19);
-    }
+    this.updateJet(state);
     const now=performance.now();if(this.frameAt){const sample=Math.min(100,Math.max(0,now-this.frameAt));this.frameMs=this.frameMs*.9+sample*.1;}this.frameAt=now;
     if(this.reelsCapture){this.resolutionScale=1.0;}
     else if(now-this.autoAt>650){if(this.frameMs>23)this.resolutionScale=Math.max(.56,this.resolutionScale-.075);else if(this.frameMs<17.5)this.resolutionScale=Math.min(.92,this.resolutionScale+.012);this.autoAt=now;}
-    const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
+    const mobile=this.mobileQuery.matches;
     const qualityDpr=this.reelsCapture?1.5:mobile?[.68,.82,.98][state.quality]||.82:[.72,.84,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.84;
     const dpr = qualityDpr*this.resolutionScale;
     const w = Math.max(1, canvas.clientWidth || 1280);
@@ -3366,7 +3377,11 @@ export class ThreeRenderer {
     }
     const baseCull=mobile?[275,340,420][state.quality]||340:[235,350,560][state.quality]||350;
     const cullRadius=state.evening?Math.min(baseCull,320):baseCull;
-    if(now-this.cullAt>160||Math.hypot(state.playerX-this.cullX,state.playerZ-this.cullZ)>12){updateCellVisibility(this.staticCells,state.playerX,state.playerZ,cullRadius,this.scene);this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=now;}
+    const moved=Math.hypot(state.playerX-this.cullX,state.playerZ-this.cullZ);
+    if(cullRadius!==this.cullRadius||moved>12||(moved>0&&now-this.cullAt>160)){
+      updateCellVisibility(this.staticCells,state.playerX,state.playerZ,cullRadius,this.scene);
+      this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=now;this.cullRadius=cullRadius;
+    }
 
     // Camera
     this.camera.position.set(state.eye[0], state.eye[1], state.eye[2]);
@@ -3551,12 +3566,7 @@ export class ThreeRenderer {
 
     this.updateRaceGate(state.raceGate);
 
-    // Update heavy dual-layer 3D snowfall anchored directly around the camera!
-    const camX = this.camera.position.x;
-    const camY = this.camera.position.y;
-    const camZ = this.camera.position.z;
-    this.updateSnowLayer(this.snowNearPoints, this.snowNearBase, camX, camY, camZ, 34, 18, 3.1, 1.8, 0.7, state.clock);
-    this.updateSnowLayer(this.snowFarPoints, this.snowFarBase, camX, camY, camZ, 76, 28, 2.4, 1.4, 0.5, state.clock);
+    this.snowClock.value=state.clock;
 
     if (this.googleTiles || this.localWorldHidden) this.applyGoogleOverlay();
     this.renderer.render(this.scene, this.camera);

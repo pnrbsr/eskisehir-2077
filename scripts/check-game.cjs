@@ -160,6 +160,51 @@ if(process.argv.includes('--pilot')){
     assert(md.distance([arrival.x,arrival.z],[district.x,district.z])<160,name+' must have a nearby safe arrival');
   }
   assert(map.pois.filter(p=>p.tags?.shop&&p.osm).length>300,'The city archive should include traceable OSM shops');
+  const loadedMap = md.validateMap(map);
+  const loadedGame = Object.assign(Object.create(City.prototype), {mapData:loadedMap});
+  const sumerRoad = id => loadedMap.roads.find(road => road.id === id);
+  const cimenova = sumerRoad(440857950);
+  const darcan = sumerRoad(505355391);
+  const muhsin = sumerRoad(137945436);
+  const darcanGoal = md.sample(darcan.points, 12);
+  const approach = md.sample(muhsin.points, md.distance(muhsin.points[0], cimenova.points[4]) - 8);
+  const checkedSumerStreets = [
+    440857950, 213118420, 213118321, 213123501,
+    136994898, 136994900, 136994903, 213118314, 213118324,
+    213118443, 213118172, 213118418, 137945428,
+  ];
+  for(const id of checkedSumerStreets){
+    const road = sumerRoad(id);
+    for(let i=1;i<road.points.length;i++){
+      const segment = road.points.slice(i-1,i+1);
+      const meters = md.length(segment), steps = Math.ceil(meters*4);
+      for(let step=0;step<=steps;step++){
+        const {x,z,yaw} = md.sample(segment, meters*step/steps);
+        assert(!loadedGame.staticCollides(x,z,.4),road.name+' must be walkable');
+        assert(!loadedGame.bodyStaticBlocked(loadedGame.carBody(x,z,yaw)),road.name+' must be driveable at '+x+','+z);
+      }
+    }
+    for(const driving of [false,true]){
+      const goal = road.points.at(-1);
+      const route = findStreetRoute(loadedMap,road.points[0],goal,driving);
+      assert(route&&md.distance(route.access,goal)<.1&&route.meters<=Math.ceil(md.length(road.points)),
+        road.name+' must have a direct end-to-end route');
+    }
+  }
+  for(const driving of [false,true]){
+    for(const [start,goal,limit] of [
+      [[approach.x,approach.z],cimenova.points[0],130],
+      [[approach.x,approach.z],[darcanGoal.x,darcanGoal.z],90],
+      [cimenova.points[0],[darcanGoal.x,darcanGoal.z],195],
+    ]){
+      const route = findStreetRoute(loadedMap,start,goal,driving);
+      assert(route&&route.meters<limit&&md.distance(route.access,goal)<.1,
+        'Çimenova must connect directly to Muhsin Ertuğrul and Darcan');
+    }
+  }
+  const stream = loadedMap.rivers.find(river => river.id === 248549846);
+  const streamPoint = md.sample(stream.points,md.length(stream.points)-22);
+  assert(loadedGame.spatialMap().inWater(streamPoint.x,streamPoint.z,.4),'Sümer stream must still block movement in the channel');
   const akmescit=map.roads.find(road=>road.id===136575558);
   const boulevard=map.roads.find(road=>road.id===262477871);
   const junctionIndex=boulevard.points.findIndex(p=>md.distance(p,akmescit.points[0])<.1);
@@ -263,11 +308,30 @@ if(process.argv.includes('--pilot')){
     }
   }
   for(const {sight,poiId} of guideStops)if(sight){
-    assert(map.pois.some(p=>p.id===poiId));
-    assert(!game.staticCollides(sight.frontX,sight.frontZ,.45));
-    for(const drive of [true,false])assert(findStreetRoute(map,start,[sight.frontX,sight.frontZ],drive));
+    assert(loadedMap.pois.some(p=>p.id===poiId));
+    assert(!loadedGame.staticCollides(sight.frontX,sight.frontZ,.45));
+    for(const drive of [true,false])assert(findStreetRoute(loadedMap,start,[sight.frontX,sight.frontZ],drive));
   }
+  const {esparkChimney} = load('LocalPlaces');
+  assert(loadedGame.blockedBuilding(esparkChimney.x,esparkChimney.z,.4,15),'The Espark chimney is solid above street level');
+  const promenade = loadedMap.roads.find(road => road.id === 718618155);
+  assert(md.nearPath(esparkChimney.approach,promenade.points)<.1,'The chimney viewpoint must be on the Espark sidewalk');
   console.log('PASS: Altınışık to Kırım Tatar, '+route.meters+' m and all sightseeing routes');
+}
+{
+  const {ThreeRenderer} = load('ThreeRenderer');
+  const {Group} = require('three');
+  const renderer=Object.assign(Object.create(ThreeRenderer.prototype),{jet:new Group()});
+  const view={playerX:100,playerZ:200,playerYaw:Math.PI/2,eye:[100,2,200]};
+  renderer.updateJet({...view,clock:7.9});
+  assert(!renderer.jet.visible);
+  renderer.updateJet({...view,clock:8});
+  renderer.updateJet({...view,clock:15,playerX:700,playerYaw:0});
+  assert(renderer.jet.visible&&renderer.jet.position.distanceTo({x:400,y:114,z:200})<.01,
+    'Jet must cross in front of its original viewpoint even when the player moves');
+  assert(Math.abs(renderer.jet.rotation.y+Math.PI/2)<.01,'Jet nose must face its direction of travel');
+  renderer.updateJet({...view,clock:22});
+  assert(!renderer.jet.visible);
 }
 Object.assign(city,{mapData:data,labels:['Test Kafe'],tramLine:[],trafficRoads:[],walkRoads:[],keys:new Set(),x:0,z:0,yaw:0,actorYaw:0,pitch:0,speed:0,driving:false,third:false,car:{x:0,z:0,yaw:0},mission:0,clock:0,jump:0,jumpV:0,paused:false,quality:1,cat:false});
 city.initSimulation();

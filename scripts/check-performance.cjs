@@ -10,6 +10,37 @@ let at=performance.now();const expected=probes.map(([x,z])=>blocked(data.buildin
 let candidates=0;at=performance.now();probes.forEach(([x,z],i)=>{const local=spatial.buildings.query(x,z,.4);candidates+=local.length;assert.equal(blocked(local,x,z),expected[i],'Spatial filtering changed collision behavior');});const indexedScanMs=performance.now()-at,averageCandidates=candidates/probes.length;
 assert(averageCandidates<data.buildings.length*.1,'Local queries must avoid city-wide scans');
 
+const tramLine=md.joinLines(data.trams.map(tram=>tram.points))[0];
+const tramPath=md.measurePath(tramLine);
+assert.equal(tramPath.length,md.length(tramLine));
+assert.equal(md.measurePath(tramLine),tramPath,'A fixed tram line should be measured once');
+for(const points of [tramLine,[],[[0,0],[2,0],[2,0],[2,3],[2,3]]]){
+  const path=md.measurePath(points);
+  for(const distance of [-1,0,2,2.5,path.length,path.length+.01]){
+    assert.deepEqual(path.sample(distance),md.sample(points,distance));
+  }
+}
+for(const radius of [-1.5,0,.4,1.275]){
+  for(const [x,z] of probes){
+    const expected=spatial.roads.query(x,z,Math.max(0,radius)).some(({a,b,road})=>
+      road.bridge&&md.segmentDistance([x,z],a,b)<road.width/2-radius*.3);
+    assert.equal(spatial.bridgeAt(x,z,radius),expected,'Bridge-only lookup must preserve collision and deck height');
+  }
+}
+const tramDistances=Array.from({length:4000},(_,i)=>i*19.371%tramPath.length);
+function timeTram(sample){
+  let checksum=0;
+  const start=performance.now();
+  for(const distance of tramDistances)checksum+=sample(distance).x;
+  return {ms:Number((performance.now()-start).toFixed(2)),checksum};
+}
+const linearTram=timeTram(distance=>md.sample(tramLine,distance));
+const indexedTram=timeTram(tramPath.sample);
+assert.equal(indexedTram.checksum,linearTram.checksum);
+console.log('PASS: tram path and bridge equivalence',JSON.stringify({
+  samples:tramDistances.length,tramVertices:tramLine.length,linearMs:linearTram.ms,indexedMs:indexedTram.ms,
+}));
+
 const positions=[],normals=[],uvs=[];for(let i=0;i<4000;i++){const x=i%100*22,z=Math.floor(i/100)*22;positions.push(x,0,z,x+4,0,z,x,0,z+4);normals.push(0,1,0,0,1,0,0,1,0);uvs.push(0,0,1,0,0,1);}
 const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));const chunks=chunkGeometry(geometry);assert(chunks.length>10);assert.equal(chunks.reduce((n,g)=>n+g.getAttribute('position').count,0),positions.length/3,'Chunking must preserve triangles');
 const scene=new THREE.Scene(),material=new THREE.MeshBasicMaterial();for(const g of chunks)scene.add(new THREE.Mesh(g,material));const cells=collectStaticCells(scene,new THREE.Group());updateCellVisibility(cells,20,20,210);const visible=cells.filter(c=>c.object.visible).length;assert(visible>0&&visible<chunks.length/3,'Distant geometry should be hidden');

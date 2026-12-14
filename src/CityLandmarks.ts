@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {nearPath} from './MapData';
 import {terrainSampler} from './Terrain';
-import {venues,stairs,attached,isLocalKonak} from './LocalPlaces';
+import {venues,stairs,attached,isLocalKonak,esparkChimney} from './LocalPlaces';
 import type {MapData} from './MapData';
 
 // Batch the solid parts of each landmark into one static mesh.
@@ -331,5 +331,45 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
       label(wall,'ESPARK',14,2.85,7,.82,'#a52626','#ffffff');
     }
   }
+  finish();
+
+  const {id,x,z,height,radius,topRadius}=esparkChimney;
+  if(!data.buildings.some(building=>building.id===id))return;
+  const base=place(root,x,0,z);
+  const canvas=document.createElement('canvas');
+  canvas.width=512;canvas.height=512;
+  const ctx=canvas.getContext('2d')!;
+  ctx.fillStyle='#665047';
+  ctx.fillRect(0,0,512,512);
+  const brickColors=['#93674f','#a57355','#81523d','#a17a60','#8d5d48','#9c6248'];
+  for(let row=0;row<64;row++){
+    for(let col=-1;col<32;col++){
+      ctx.fillStyle=brickColors[Math.abs((row*29+col*17+row*col*3)%brickColors.length)];
+      ctx.fillRect(col*16+(row%2)*8,row*8,15,7);
+    }
+  }
+  const texture=new T.CanvasTexture(canvas);
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.wrapT=T.RepeatWrapping;
+  texture.repeat.y=4;
+  const brick=new T.MeshStandardMaterial({map:texture,roughness:.94});
+  const shaft=new T.CylinderGeometry(topRadius,radius,height,40,1,true);
+  const mesh=new T.Mesh(shaft,brick);
+  mesh.position.set(x,ground(x,z)+height/2,z);
+  mesh.castShadow=true;mesh.receiveShadow=true;
+  scene.add(mesh);
+  resources.push(texture,brick,shaft);
+
+  for(let band=1;band<=11;band++){
+    const y=height*band/12;
+    const r=radius+(topRadius-radius)*y/height+.022;
+    parts.add(new T.CylinderGeometry(r-.005,r+.005,.23,40,1,true),0x3f3835,place(base,0,y,0));
+  }
+  const rim=new T.LatheGeometry([
+    new T.Vector2(topRadius+.025,-.24),new T.Vector2(topRadius+.045,0),
+    new T.Vector2(topRadius-.16,0),new T.Vector2(topRadius-.16,-.72),
+  ],40);
+  parts.add(rim,0x875942,place(base,0,height,0));
+  parts.add(new T.CylinderGeometry(topRadius-.14,topRadius-.14,.06,40),0x271c18,place(base,0,height-.71,0));
   finish();
 }

@@ -1,5 +1,13 @@
 import type {P,Building} from './MapData';
 
+// Yandex Maps POI 107947196705, projected from 39.783675 N, 30.510623 E.
+// Dimensions are estimated from Zeynel Cebeci's Espark photograph on Wikimedia Commons.
+export const esparkChimney={
+  id:-260051,name:'Kurt Kiremit Fabrikası Bacası',
+  x:-725.25,z:-832.12,height:27,radius:1.8,topRadius:1.01,
+  approach:[-685.63,-800.97] as P,
+};
+
 // Street-facing facade anchors in game metres, independent of OSM POI centroids.
 // [id,slug,name,x,z,yaw,width,colour,street,number,kind]
 export const venues=[

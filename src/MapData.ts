@@ -1,4 +1,4 @@
-import {venues,attached,footprint,venueFootprintId} from './LocalPlaces.ts';
+import {venues,attached,footprint,venueFootprintId,esparkChimney} from './LocalPlaces.ts';
 import {validElevationGrid} from './Terrain.ts';
 import type {ElevationGrid} from './Terrain.ts';
 export type P=[number,number];
@@ -55,6 +55,44 @@ export function inside(p:P,poly:P[]){let result=false;for(let i=0,j=poly.length-
 export function nearPath(p:P,points:P[]){let best=Infinity;for(let i=1;i<points.length;i++)best=Math.min(best,segmentDistance(p,points[i-1],points[i]));return best}
 export function sample(points:P[],d:number){let total=0,lastYaw=0;for(let i=1;i<points.length;i++){const len=distance(points[i-1],points[i]);if(len<1e-6)continue;const yaw=Math.atan2(points[i][0]-points[i-1][0],-(points[i][1]-points[i-1][1]));lastYaw=yaw;if(d<=0||total+len>=d){const t=Math.max(0,Math.min(1,(d-total)/len));return {x:points[i-1][0]+(points[i][0]-points[i-1][0])*t,z:points[i-1][1]+(points[i][1]-points[i-1][1])*t,yaw};}total+=len;}const last=points[points.length-1]||[0,0];return {x:last[0],z:last[1],yaw:lastYaw}}
 export function length(points:P[]){return points.slice(1).reduce((sum,p,i)=>sum+distance(p,points[i]),0)}
+type MeasuredSegment={a:P;b:P;start:number;end:number;length:number;yaw:number};
+const measuredPaths=new WeakMap<readonly P[],{length:number;sample:(meters:number)=>{x:number;z:number;yaw:number}}>();
+
+/** Prepare a map path that is reused across frames. Replace the array when its geometry changes. */
+export function measurePath(points:readonly P[]){
+  const cached=measuredPaths.get(points);
+  if(cached)return cached;
+  const segments:MeasuredSegment[]=[];
+  let totalLength=0,along=0;
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],meters=distance(a,b);
+    totalLength+=meters;
+    if(meters<1e-6)continue;
+    segments.push({a,b,start:along,end:along+meters,length:meters,yaw:Math.atan2(b[0]-a[0],a[1]-b[1])});
+    along+=meters;
+  }
+  const path={
+    length:totalLength,
+    sample(meters:number){
+      let lo=0,hi=segments.length;
+      while(lo<hi){
+        const mid=(lo+hi)>>>1;
+        if(meters<=segments[mid].end)hi=mid;
+        else lo=mid+1;
+      }
+      const segment=segments[lo];
+      if(!segment){
+        const [x,z]=points[points.length-1]??[0,0];
+        return {x,z,yaw:segments.at(-1)?.yaw??0};
+      }
+      const {a,b,start,length,yaw}=segment;
+      const t=Math.max(0,Math.min(1,(meters-start)/length));
+      return {x:a[0]+(b[0]-a[0])*t,z:a[1]+(b[1]-a[1])*t,yaw};
+    },
+  };
+  measuredPaths.set(points,path);
+  return path;
+}
 export function joinLines(lines:P[][]){const remaining=lines.filter(l=>l.length>1).map(l=>l.slice()),paths:P[][]=[];while(remaining.length){const line=remaining.pop()!;let changed=true;while(changed){changed=false;for(let i=remaining.length-1;i>=0;i--){const l=remaining[i],start=line[0],end=line[line.length-1];if(distance(end,l[0])<2){line.push(...l.slice(1));}else if(distance(end,l[l.length-1])<2){line.push(...l.slice().reverse().slice(1));}else if(distance(start,l[l.length-1])<2){line.unshift(...l.slice(0,-1));}else if(distance(start,l[0])<2){line.unshift(...l.slice().reverse().slice(0,-1));}else continue;remaining.splice(i,1);changed=true;}}paths.push(line);}return paths.sort((a,b)=>length(b)-length(a))}
 export function parseMap(raw:{elements:Element[]},region=bbox):MapData{
 if(!Array.isArray(raw.elements))throw Error('Geçerli bir Overpass JSON haritası değil.');
@@ -104,6 +142,54 @@ return {roads,trams,rivers,waters,waterIslands,parks,woods,pitches,trees,benches
 }
 export const mapQuery='[out:json][timeout:60];(way["highway"]('+liveBbox.join(',')+');way["building"]('+liveBbox.join(',')+');relation["building"]('+liveBbox.join(',')+');way["railway"="tram"]('+liveBbox.join(',')+');node["railway"="tram_stop"]('+liveBbox.join(',')+');node["place"]["name"]('+liveBbox.join(',')+');way["waterway"]('+liveBbox.join(',')+');way["natural"="water"]('+liveBbox.join(',')+');relation["natural"="water"]('+liveBbox.join(',')+');way["leisure"~"park|garden|playground|pitch|fitness_station|track|dog_park"]('+liveBbox.join(',')+');relation["leisure"~"park|garden"]('+liveBbox.join(',')+');nwr["leisure"]["name"]('+liveBbox.join(',')+');way["landuse"~"grass|forest|meadow|recreation_ground|orchard|village_green"]('+liveBbox.join(',')+');relation["landuse"~"forest|meadow|grass"]('+liveBbox.join(',')+');way["natural"~"wood|scrub|grassland|tree_row"]('+liveBbox.join(',')+');relation["natural"="wood"]('+liveBbox.join(',')+');node["natural"="tree"]('+liveBbox.join(',')+');node["amenity"~"bench|fountain"]('+liveBbox.join(',')+');node["leisure"="picnic_table"]('+liveBbox.join(',')+');nwr["shop"]["name"]('+liveBbox.join(',')+');nwr["amenity"]["name"]('+liveBbox.join(',')+');nwr["tourism"]["name"]('+liveBbox.join(',')+'););out geom;';
 
+// Footprints from the city archive that intrude into the driving lane in Sümer.
+// The segment indices refer to each road's original OSM centreline.
+const sumerStreetClearance:Record<number,[building:number,...segments:number[]][]>={
+  440857950:[[1163087852,1,2]], // Çimenova
+  213118420:[ // Çetinay / Gazioğlu
+    [1361466962,0,1],[1361466965,1],[1364245932,2],[1364245925,3],[1364253529,3,4],
+    [1364245911,5,6],[1364245910,6,7],[1364245909,7,8,9],[1364245921,10],
+  ],
+  213123501:[[1163087828,2],[1163087831,2]], // Tekstil
+  136994898:[[1364253892,0],[1364245938,5],[1364245946,5]], // Çamlıtepe
+  136994900:[[1364245920,1]], // Atatürk
+  136994903:[[1364254168,0],[1364245911,0,1,2]], // Yeşilyalı
+  213118314:[[1364254167,0],[1364245917,0,1],[1364245918,1]], // Bosnalı
+  213118324:[[1364245914,0],[1364245907,0],[1364245910,0,1],[1364245911,1]], // Hacı Ömer
+  213118443:[[1361466996,5]], // Akyazı
+  213118172:[[1163088955,0],[1163088956,0,1],[1163088957,2,3]], // Gülçiçek
+  213118418:[[1163088296,2,3]],
+  137945428:[[1361436263,0]], // Durugül
+};
+
+function clearSumerStreet(building:Building,road:Path,segments:number[]):Building{
+  const outline=buildingOutline(building.points).slice(0,-1);
+  let points=outline;
+  for(const i of segments){
+    const a=road.points[i],b=road.points[i+1];
+    if(!a||!b||!outline.some(p=>segmentDistance(p,a,b)<8))continue;
+    const len=distance(a,b);
+    if(len<.01)continue;
+    const signed=(p:P)=>((p[0]-a[0])*(b[1]-a[1])-(p[1]-a[1])*(b[0]-a[0]))/len;
+    const side=outline.reduce((sum,p)=>sum+signed(p),0)<0?-1:1;
+    const clearance=(p:P)=>side*signed(p)-2.8;
+    if(points.every(p=>clearance(p)>=-1e-8))continue;
+    const clipped:P[]=[];
+    for(let j=0;j<points.length;j++){
+      const from=points[j],to=points[(j+1)%points.length],d0=clearance(from),d1=clearance(to);
+      if(d0>=0)clipped.push(from);
+      if((d0>=0)!==(d1>=0)&&d0!==0&&d1!==0){
+        const t=d0/(d0-d1);
+        clipped.push([from[0]+(to[0]-from[0])*t,from[1]+(to[1]-from[1])*t]);
+      }
+    }
+    if(clipped.length>=3&&footprintArea([...clipped,clipped[0]])>5)points=clipped;
+  }
+  if(points===outline)return building;
+  const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+  return {...building,points:[...points,points[0]],bounds:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]};
+}
+
 export function validateMap(value:unknown):MapData{
 const data=value as MapData;
 if(data?.terrain!==undefined&&!validElevationGrid(data.terrain))throw Error('Arazi yükseklik ızgarası geçersiz.');
@@ -119,9 +205,23 @@ if(data.waterIslands!==undefined&&(!Array.isArray(data.waterIslands)||!data.wate
 if(data.parks!==undefined&&(!Array.isArray(data.parks)||!data.parks.every(p=>points(p,3))))throw Error('Haritadaki park verisi bozuk.');
 if(data.trees!==undefined&&(!Array.isArray(data.trees)||!data.trees.every(point)))throw Error('Haritadaki ağaç verisi bozuk.');
 if(!Number.isFinite(Date.parse(data.downloaded)))throw Error('Haritanın kayıt tarihi geçerli değil.');
+const sumerCorrections=new Map<number,{road:Path;segments:number[]}[]>();
+for(const road of data.roads){
+  for(const [id,...segments] of sumerStreetClearance[road.id]??[]){
+    const corrections=sumerCorrections.get(id)??[];
+    corrections.push({road,segments});
+    sumerCorrections.set(id,corrections);
+  }
+}
 const buildings=data.buildings
   .filter(building=>building.id!==-89999739970||building.tags?.localModel!=='cafe')
-  .map(building=>({...building,...buildingProfile(building.tags||{},building.points)}));
+  .map(building=>{
+    let footprint=building;
+    for(const {road,segments} of sumerCorrections.get(building.id)??[]){
+      footprint=clearSumerStreet(footprint,road,segments);
+    }
+    return {...footprint,...buildingProfile(footprint.tags||{},footprint.points)};
+  });
 const roads=data.roads.map(road=>({...road,width:roadWidth(road.tags||{},road.type)}));
 // The mapped southern bridge ends several metres before the mapped riverbank.
 // Carry its deck to the Yalbı junction so both the render and collision reach dry ground.
@@ -140,6 +240,19 @@ const pois=data.pois.filter(p=>!hasPapagan||p.id!==11944304870).map(p=>p.tags?.w
   : p.id===207891035 && p.type==='mall' ? {...p,x:-708,z:-662} : p);
 const [ux,uz]=project(39.7806108,30.5113662);
 const [ax,az]=project(39.7818821,30.509453);
+if(buildings.some(b=>b.id===207891035)){
+  const {id,name,x,z,height,radius}=esparkChimney;
+  const tags={building:'yes',height:String(height),man_made:'chimney',historic:'yes',name};
+  if(!buildings.some(b=>b.id===id)){
+    const points=Array.from({length:20},(_,i):P=>{
+      const angle=i*Math.PI/10;
+      return [x+radius*Math.cos(angle),z+radius*Math.sin(angle)];
+    });
+    buildings.push({id,points:[...points,points[0]],height,levels:Math.round(height/3.1),tags,
+      bounds:[x-radius,z-radius,x+radius,z+radius]});
+  }
+  if(!pois.some(p=>p.id===id))pois.push({id,name,x,z,type:'attraction',tags});
+}
 if(data.buildings.some(b=>b.id===207891035)&&!pois.some(p=>p.id===4937090319)){
   pois.push({id:4937090319,x:ax,z:az,name:'Ali İsmail Korkmaz Anıtı',type:'attraction',tags:{historic:'memorial'}});
 }
@@ -162,7 +275,12 @@ if(buildings.some(b=>b.id===1061164222)&&buildings.some(b=>b.id===278687614)){
       buildings.push(footprint(venueFootprintId(id),x,z,yaw,w,4.6,z>1200));
   }
 }
-return {...data,buildings,roads,waters,pois,rivers:data.rivers.filter(r=>isSurfaceWaterway(r.tags??{}))};
+const rivers=data.rivers.filter(r=>isSurfaceWaterway(r.tags??{})).map(river=>
+  // The generic 14 m width reaches into the parallel Çimenova–Darcan approach.
+  river.id===248549846&&river.type==='stream'&&!river.tags?.width&&river.width===14
+    ? {...river,width:8}
+    : river);
+return {...data,buildings,roads,waters,pois,rivers};
 }
 async function database(){return new Promise<IDBDatabase>((resolve,reject)=>{let done=false;const r=indexedDB.open('eskisehir-city-map',1);const timeout=setTimeout(()=>{done=true;reject(Error('Harita önbelleği yanıt vermedi.'))},2500);r.onupgradeneeded=()=>r.result.createObjectStore('maps');r.onsuccess=()=>{clearTimeout(timeout);if(done)r.result.close();else resolve(r.result)};r.onerror=()=>{clearTimeout(timeout);reject(r.error)};r.onblocked=()=>{clearTimeout(timeout);done=true;reject(Error('Harita önbelleği başka sekmede açık.'))}})}
 async function cached(keys=['center-v6']){try{const db=await database();return await new Promise<MapData|null>(resolve=>{const tx=db.transaction('maps','readonly'),store=tx.objectStore('maps');const next=(i:number)=>{if(i>=keys.length){resolve(null);return;}const r=store.get(keys[i]);r.onsuccess=()=>{try{if(r.result)resolve(validateMap(r.result));else next(i+1)}catch{next(i+1)}};r.onerror=()=>next(i+1)};next(0);tx.oncomplete=()=>db.close()})}catch{return null}}
