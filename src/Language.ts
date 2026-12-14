@@ -4,6 +4,14 @@ export type Language='tr'|'en';
 
 const phrases:Record<string,string>={
 'Tramvay durağına rota':'Route to tram stop',
+'ESKİŞEHİR / ŞEHİR HARİTASI':'ESKİŞEHİR / CITY MAP',
+'Haritada mahalle seç':'Select a neighborhood on the map','Tüm şehir':'Whole city','Mahalleye git':'Go to neighborhood',
+'Eskişehir haritası, araç ve seçili rota':'Eskişehir map, car and selected route',
+'Eskişehir mahallelerini gerçek yol ve bina izleri boyunca gez. Başlangıç karakterin kadın; A/D ile karakter ve kamera birlikte döner.':'Explore Eskişehir neighborhoods along real street and building outlines. You start as a woman. A/D turns the character and camera together.',
+'Haritadan bir mahalle seçerek sokak adlarını görebilir ve o bölgeye gidebilirsin.':'Choose a neighborhood on the map to see street names and go there.',
+'Eskişehir haritası sonraki açılışlar için tarayıcıya kaydedilir.':'The Eskişehir map is saved in your browser for next time.',
+'Dükkânlar':'Shops','OpenStreetMap kaydını aç':'Open the OpenStreetMap entry','Haritadaki konumu aç':'Open location on map',
+'Bu kaydın konumu yaklaşık.':'This location is approximate.',
 // App shell, HUD and menus
 'ŞEHİR ROTASI':'CITY ROUTE','KIŞ':'WINTER','Harita bağlantısı kuruluyor':'Connecting to map','Harita bağlantısı kuruluyor…':'Connecting to map…','Harita dosyası okunuyor…':'Reading map file…',
 'İleri':'Forward','Geri':'Back','Sola dön':'Turn left','Sağa dön':'Turn right','Gerçek Eskişehir sokak verileriyle 3D kış sahnesi':'3D winter scene built from real Eskişehir street data','Oyun menüsünü aç':'Open game menu','Şehir işlemleri':'City actions',
@@ -52,6 +60,7 @@ const phrases:Record<string,string>={
 
 // Sentences that carry a name or a number.
 const patterns:[RegExp,(match:string[])=>string][]=[
+  [/^(.+) mahalle haritası$/,m=>m[1]+' neighborhood map'],
   [/^(\d+) m UZAKLIKTA$/,m=>m[1]+' m AWAY'],
   [/^(\d+) m (araç|yaya) rotası hazır\.$/,m=>m[1]+' m '+(m[2]==='araç'?'driving':'walking')+' route ready.'],
   [/^Grafik kalitesi: (.+)$/,m=>'Graphics quality: '+translateText(m[1])],

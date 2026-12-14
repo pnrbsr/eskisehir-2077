@@ -18,6 +18,8 @@ export const venues=[
 ] as const;
 export const attached=new Set([278687614,-260030,4545219389,9733299330]);
 export const venueIds=new Set<number>(venues.map(v=>v[0]));
+export const isLocalKonak=(building:Building)=>building.tags.localModel==='konak'&&building.id>=-300000;
+export const venueFootprintId=(venueId:number)=>-90000000000-venueId;
 export const stairs={x:277.63,z:1264.595,yaw:-2.176,width:10,count:14,run:.42,rise:.145};
 export function stairHeight(x:number,z:number){
   const s=stairs,dx=x-s.x,dz=z-s.z;

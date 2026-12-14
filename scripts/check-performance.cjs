@@ -1,6 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),ts=require('typescript'),THREE=require('three');
 const modules={};function load(name){name=name.replace(/\.ts$/,"");if(modules[name])return modules[name];const out=modules[name]={},source=fs.readFileSync(path.join(__dirname,'../src',name+'.ts'),'utf8'),js=ts.transpileModule(source.replaceAll('import.meta.env','({})'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('exports','require',js)(out,id=>id.startsWith('.')?load(id.slice(2)):id.startsWith('3d-tiles-renderer')?new Proxy({},{get:()=>class{}}):require(id));return out;}
 const {WorldSpatial}=load('Spatial'),md=load('MapData'),{chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility}=load('RenderChunks'),{createSprint,RaceSession,formatTime}=load('Activities');
+const {addResidentialWall,residentialStyle}=load('ResidentialFacade');
 const data=JSON.parse(fs.readFileSync(path.join(__dirname,'../public/eskisehir-osm.json'),'utf8'));
 const buildAt=performance.now(),spatial=new WorldSpatial(data),indexBuildMs=performance.now()-buildAt;
 const probes=Array.from({length:600},(_,i)=>{const road=data.roads[i*17%data.roads.length],p=md.sample(road.points,md.length(road.points)*.43);return [p.x,p.z];});
@@ -12,7 +13,32 @@ assert(averageCandidates<data.buildings.length*.1,'Local queries must avoid city
 const positions=[],normals=[],uvs=[];for(let i=0;i<4000;i++){const x=i%100*22,z=Math.floor(i/100)*22;positions.push(x,0,z,x+4,0,z,x,0,z+4);normals.push(0,1,0,0,1,0,0,1,0);uvs.push(0,0,1,0,0,1);}
 const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));const chunks=chunkGeometry(geometry);assert(chunks.length>10);assert.equal(chunks.reduce((n,g)=>n+g.getAttribute('position').count,0),positions.length/3,'Chunking must preserve triangles');
 const scene=new THREE.Scene(),material=new THREE.MeshBasicMaterial();for(const g of chunks)scene.add(new THREE.Mesh(g,material));const cells=collectStaticCells(scene,new THREE.Group());updateCellVisibility(cells,20,20,210);const visible=cells.filter(c=>c.object.visible).length;assert(visible>0&&visible<chunks.length/3,'Distant geometry should be hidden');
+const cityScene=new THREE.Scene();
+for(const cell of cells){cityScene.add(cell.object);cell.visible=undefined;}
+updateCellVisibility(cells,20,20,210,cityScene);
+assert.equal(cityScene.children.length,visible,'Only nearby cells should remain in the render tree');
+const distant=cells.find(cell=>cell.object.parent===null);
+updateCellVisibility(cells,distant.minX,distant.minZ,210,cityScene);
+assert.equal(distant.object.parent,cityScene,'A detached block must return when approaching it');
 const instScene=new THREE.Scene(),inst=new THREE.InstancedMesh(new THREE.BoxGeometry(),material,200),matrix=new THREE.Matrix4();inst.position.x=50;for(let i=0;i<200;i++)inst.setMatrixAt(i,matrix.makeTranslation(i*25,0,0));instScene.add(inst);splitInstances(instScene);assert(instScene.children.length>1);assert.equal(instScene.children.reduce((n,c)=>n+c.count,0),200);assert(instScene.children.every(c=>c.matrix.elements[12]===50),'Instance chunking must retain the object transform');
+
+const facadeQuads=[];
+addResidentialWall({quad(...vertices){facadeQuads.push(vertices.slice(0,4));}},[0,0],[12,0],6.2,0,[1,1,1],'house',true);
+assert(facadeQuads.length<=16,'Window frames and trim must stay inside the facade texture budget');
+const front=facadeQuads.filter(quad=>quad.every(p=>p[2]===quad[0][2]));
+for(let i=0;i<front.length;i++)for(let j=0;j<i;j++){
+  const a=front[i],b=front[j];
+  if(a[0][2]!==b[0][2])continue;
+  const overlap=axis=>Math.min(Math.max(...a.map(p=>p[axis])),Math.max(...b.map(p=>p[axis])))
+    -Math.max(Math.min(...a.map(p=>p[axis])),Math.min(...b.map(p=>p[axis])));
+  assert(overlap(0)<=1e-6||overlap(1)<=1e-6,'Facade faces on the same plane must not overlap');
+}
+for(const id of ['merkez','gar','espark','sumer','78-sumer','kanlikavak']){
+  const lm=md.landmarks.find(l=>l.id===id);
+  assert.equal(residentialStyle(...md.project(lm.lat,lm.lon),'house',6.2,90,13),'house',id+' needs detailed facades');
+}
+assert.equal(residentialStyle(...md.project(39.760401,30.473336),'house',6.2,90,13),undefined,'Detail coverage must stay bounded');
+console.log('PASS: central and Sümer facade coverage, '+facadeQuads.length+' non-overlapping facade quads');
 
 const store=new Map();global.localStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
 const track={id:'test-track',name:'Test sprint',finish:'Test finish',points:[[0,0],[80,0],[160,0],[240,0]],checkpoints:[[80,0],[160,0],[240,0]],meters:240};

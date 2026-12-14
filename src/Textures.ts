@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {residentialTiles} from './ResidentialFacade';
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -57,6 +58,7 @@ export interface CityTextures {
   shopfrontMap: THREE.CanvasTexture;
   shopfrontEmissive: THREE.CanvasTexture;
   shopfrontRoughness: THREE.CanvasTexture;
+  residentialFacade: THREE.CanvasTexture;
   facades: FacadePack[];
   contactShadow: THREE.CanvasTexture;
   snowflake: THREE.CanvasTexture;
@@ -580,6 +582,53 @@ function buildRadialBlob(size: number, innerColor: string, outerColor: string) {
   return tex;
 }
 
+function buildResidentialFacade(anisotropy:number){
+  const tileSize=256;
+  const [canvas,g]=makeCanvas(4*tileSize,2*tileSize);
+  for(const [kind,index] of Object.entries(residentialTiles)){
+    g.save();
+    g.translate((index%4)*tileSize,Math.floor(index/4)*tileSize);
+    g.fillStyle=kind==='timber'?'#754d36':kind==='base'?'#98968a':'#e5ddca';
+    g.fillRect(0,0,tileSize,tileSize);
+    if(kind==='base'||kind==='door'){
+      const ground=kind==='base'?0:220;
+      g.fillStyle='#a5a092';
+      g.fillRect(0,ground,tileSize,tileSize-ground);
+      g.strokeStyle='#837e73';
+      for(let y=ground+3;y<tileSize;y+=24){
+        g.beginPath();
+        g.moveTo(0,y);g.lineTo(tileSize,y);
+        for(let x=(Math.floor(y/24)%2)*27;x<tileSize;x+=54){g.moveTo(x,y);g.lineTo(x,Math.min(y+24,tileSize));}
+        g.stroke();
+      }
+    }
+    if(kind==='window'||kind==='apartment'||kind==='door'){
+      const modern=kind==='apartment';
+      g.fillStyle=modern?'#a89e8a':'#735840';
+      g.fillRect(0,0,tileSize,modern?7:15);
+      if(kind==='door'){
+        g.fillStyle='#5d3d29';g.fillRect(69,54,118,202);
+        g.fillStyle='#8a5e41';g.fillRect(79,66,98,190);
+        g.fillStyle='#755033';g.fillRect(89,82,78,76);g.fillRect(89,170,78,68);
+        g.fillStyle='#c5a367';g.fillRect(151,156,7,7);
+      }else{
+        const left=modern?42:65,top=modern?56:45,right=tileSize-left,bottom=modern?177:181;
+        g.fillStyle=modern?'#87796b':'#624430';g.fillRect(left-8,top-8,right-left+16,bottom-top+16);
+        const reflection=g.createLinearGradient(0,top,0,bottom);
+        reflection.addColorStop(0,'#75929c');reflection.addColorStop(.48,'#546b73');reflection.addColorStop(1,'#283c44');
+        g.fillStyle=reflection;g.fillRect(left,top,right-left,bottom-top);
+        g.fillStyle=modern?'#b8afa3':'#754f34';
+        g.fillRect(124,top,8,bottom-top);g.fillRect(left,top+49,right-left,7);
+        g.fillRect(left-16,bottom+5,right-left+32,10);
+      }
+    }
+    g.restore();
+  }
+  const texture=finishTexture(canvas,1,1,true,anisotropy);
+  texture.wrapS=texture.wrapT=THREE.ClampToEdgeWrapping;
+  return texture;
+}
+
 export function createCityTextures(anisotropy = 8): CityTextures {
   const asphalt = buildAsphalt(anisotropy);
   const threeLaneAsphalt = buildAsphalt(anisotropy,3);
@@ -592,6 +641,7 @@ export function createCityTextures(anisotropy = 8): CityTextures {
   const roof = buildRoofTiles(anisotropy);
   const waterNormal = buildWaterNormal(anisotropy);
   const shopfront = buildShopfront(anisotropy);
+  const residentialFacade=buildResidentialFacade(anisotropy);
 
   const facades: FacadePack[] = [
     buildFacadePack('#ded4c3', '#c8beab', '#3a4046', 501, anisotropy),
@@ -621,6 +671,7 @@ export function createCityTextures(anisotropy = 8): CityTextures {
     shopfront.shopfrontMap,
     shopfront.shopfrontEmissive,
     shopfront.shopfrontRoughness,
+    residentialFacade,
     contactShadow,
     snowflake,
     ...facades.flatMap(f => [f.map, f.roughnessMap, f.bumpMap, f.emissiveMap]),
@@ -636,6 +687,7 @@ export function createCityTextures(anisotropy = 8): CityTextures {
     ...roof,
     waterNormal,
     ...shopfront,
+    residentialFacade,
     facades,
     contactShadow,
     snowflake,

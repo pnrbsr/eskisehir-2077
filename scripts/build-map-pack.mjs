@@ -7,7 +7,17 @@ const publicDir = new URL('../public/', import.meta.url);
 const output = new URL('map-pack/', publicDir);
 const tileDirectory = new URL('tiles/', output);
 const source = JSON.parse(await readFile(new URL('eskisehir-osm.json', publicDir), 'utf8'));
-const map = validateMap(source);
+const detail = JSON.parse(await readFile(new URL('adalar-odunpazari-detail.json',import.meta.url),'utf8'));
+const pilotBuildings = new Map(detail.baseDownloaded===source.downloaded
+  ? detail.buildings.map(building=>[building.id,building]):[]);
+const buildings=source.buildings.map(building=>{
+  const enriched=pilotBuildings.get(building.id);
+  pilotBuildings.delete(building.id);
+  return enriched??building;
+});
+const added=[...pilotBuildings.values()];
+const map = validateMap({...source,buildings:[...buildings,...added],terrain:detail.terrain,
+  source:source.source+(detail.baseDownloaded===source.downloaded&&detail.buildings.length?' · Overture Maps':'')+' · Copernicus DEM'});
 const tileSize = 1024;
 const layers = {};
 const metadata = {};

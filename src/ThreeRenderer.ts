@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import {buildLandmarks} from './CityLandmarks';
 import {gondolaPose,gondolaStations} from './Gondola';
 import type {GondolaStation} from './Gondola';
-import {venueIds} from './LocalPlaces';
+import {terrainSampler} from './Terrain';
+import {attached,isLocalKonak,venueFootprintId,venueIds} from './LocalPlaces';
+import {addResidentialWall,residentialStyle} from './ResidentialFacade';
 import { TilesRenderer } from '3d-tiles-renderer';
 import { GoogleCloudAuthPlugin, GLTFExtensionsPlugin, TileCompressionPlugin, UnloadTilesPlugin } from '3d-tiles-renderer/plugins';
 import { ReorientationPlugin } from '3d-tiles-renderer/three/plugins';
@@ -28,14 +30,16 @@ import {
   createShopSignTexture,
   createStreetSignTexture,
   createTramStopTexture,
+  placeBuilding,
   turkishCategory,
 } from './Signage';
 import type { ProjectedLabel, SignMount, StreetSignMount } from './Signage';
 import { TasteStops3D } from './TasteStops3D';
+import { Sumer78Cafe, SUMER_78_BUILDING_ID } from './Sumer78Cafe';
 import {chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility} from './RenderChunks';
 import type {StaticCell} from './RenderChunks';
-import {sharedSpatial} from './Spatial';
-import {fitRoad} from './RoadFit';
+import {sharedSpatial,SpatialGrid} from './Spatial';
+import {fitRoad,streetFacade} from './RoadFit';
 import type {RoadPoint} from './RoadFit';
 import type { PlacedGuideStop } from './TasteStops3D';
 import { origin } from './MapData';
@@ -96,6 +100,8 @@ export interface RenderFrameState {
   clock: number;
   dt: number;
   quality: number;
+  evening?: boolean;
+  fastMoving?: boolean;
   cars: RenderCar[];
   tram: RenderTramCar[];
   pedestrians: RenderPedestrian[];
@@ -106,7 +112,14 @@ export interface RenderFrameState {
 }
 
 /** Simple indexed/non-indexed triangle accumulator for fast merged static batches. */
+const flatTerrainFoot=()=>0;
+const sunlightOffset=new THREE.Vector3(-92,100,60);
+const shadowRight=new THREE.Vector3(60,0,92).normalize();
+const shadowUp=new THREE.Vector3().crossVectors(sunlightOffset,shadowRight).normalize();
+
 class GeoBuilder {
+  elevation=0;
+  terrainFoot:(x:number,z:number)=>number=flatTerrainFoot;
   pos: number[] = [];
   norm: number[] = [];
   uv: number[] = [];
@@ -127,7 +140,13 @@ class GeoBuilder {
     uc: [number, number],
     tint?: V3,
   ) {
-    this.pos.push(...a, ...b, ...c);
+    if(this.elevation||this.terrainFoot!==flatTerrainFoot){
+      for(const [x,y,z] of [a,b,c]){
+        // Keep the upper floors rigid. Stretch the wall base to meet sloping ground.
+        const blend=1-Math.max(0,Math.min(1,y/3));
+        this.pos.push(x,y+this.elevation+(blend?(this.terrainFoot(x,z)-this.elevation)*blend:0),z);
+      }
+    }else this.pos.push(...a,...b,...c);
     this.norm.push(...n, ...n, ...n);
     this.uv.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
     if (this.hasColor) {
@@ -363,6 +382,18 @@ function addFittedRibbon(b: GeoBuilder, line: RoadPoint[], width: number, extra:
   }
 }
 
+function addCladWall(batch:GeoBuilder,a:P,b:P,height:number,base:number,tint:V3){
+  const len=distance(a,b),nx=(b[1]-a[1])/len,nz=(a[0]-b[0])/len;
+  const strip=(start:number,end:number,offset:number,color:V3)=>{
+    batch.quad([b[0]+nx*offset,start,b[1]+nz*offset],[a[0]+nx*offset,start,a[1]+nz*offset],
+      [a[0]+nx*offset,end,a[1]+nz*offset],[b[0]+nx*offset,end,b[1]+nz*offset],
+      [nx,0,nz],[0,0],[1,0],[1,1],[0,1],color);
+  };
+  strip(base,height,0,tint);
+  if(base===0)strip(0,Math.min(.64,height),.025,[.36,.38,.39]);
+  strip(Math.max(base,height-.17),height+.02,.032,[.35,.38,.41]);
+}
+
 function buildingTint(tag: string | undefined, id: number, material=''): V3 {
   const names: Record<string, V3> = {
     white: [1.0, 1.0, 0.98],
@@ -434,16 +465,18 @@ export class ThreeRenderer {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
+  hemi: THREE.HemisphereLight;
   sun: THREE.DirectionalLight;
   skyDome: THREE.Mesh;
   textures: CityTextures;
   envRT: THREE.WebGLRenderTarget;
   labels: string[];
   mapData: MapData;
+  terrainHeight:(x:number,z:number)=>number;
 
   // Dynamic street-facing shop signboards & Turkish street name signs
-  shopMounts: SignMount[] = [];
-  streetMounts: StreetSignMount[] = [];
+  shopMounts: SpatialGrid<SignMount>;
+  streetMounts: SpatialGrid<StreetSignMount>;
   shopSignTexCache = new Map<number, THREE.CanvasTexture>();
   streetSignTexCache = new Map<string, THREE.CanvasTexture>();
   activeShopSigns = new Map<number, THREE.Group>();
@@ -454,6 +487,9 @@ export class ThreeRenderer {
   boats: { group: THREE.Group; baseY: number; phase: number }[] = [];
   castlePos: P | null = null;
   tasteStops: TasteStops3D | null = null;
+  sumer78: Sumer78Cafe | null = null;
+  eveningFacadeMats: THREE.MeshStandardMaterial[] = [];
+  eveningShopMat: THREE.MeshStandardMaterial | null = null;
   jet: THREE.Group;
 
   // Dynamic visual pools
@@ -481,6 +517,8 @@ export class ThreeRenderer {
   waterMaterial: THREE.MeshPhysicalMaterial;
   disposables: { dispose(): void }[] = [];
   lastQuality = -1;
+  lastEvening = false;
+  reelsCapture = false;
   staticCells:StaticCell[]=[];
   cullX=Infinity;cullZ=Infinity;cullAt=0;
   viewportWidth=0;viewportHeight=0;viewportRatio=0;frameAt=0;frameMs=20;resolutionScale=1;autoAt=0;
@@ -498,15 +536,17 @@ export class ThreeRenderer {
 
   constructor(canvas: HTMLCanvasElement, mapData: MapData, labels: string[], missionCoords: P[]) {
     this.mapData = mapData;
+    this.terrainHeight=terrainSampler(mapData);
     this.gondolaStops=gondolaStations(mapData);
     this.labels = labels;
 
     const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
+    const reelsCapture=new URLSearchParams(window.location.search).get('reels')==='1';
+    this.reelsCapture=reelsCapture;
     const renderer = new THREE.WebGLRenderer({
       canvas,
-      // The canvas is rendered at near-native device resolution; MSAA adds a
-      // large bandwidth cost on high-DPI displays with little visible benefit.
-      antialias: false,
+      // Enable MSAA for high-quality Reels capture while keeping mobile bandwidth lean.
+      antialias: reelsCapture,
       alpha: false,
       powerPreference: 'high-performance',
     });
@@ -553,6 +593,7 @@ export class ThreeRenderer {
     // Hemisphere + directional winter afternoon sun with soft shadow map
     const hemi = new THREE.HemisphereLight(0xc2dbf0, 0x6f7782, 0.85);
     scene.add(hemi);
+    this.hemi = hemi;
 
     const sun = new THREE.DirectionalLight(0xfff0d9, 2.35);
     sun.position.set(-100, 112, 62);
@@ -589,7 +630,7 @@ export class ThreeRenderer {
     this.buildStaticWorld(mapData, missionCoords);
     buildLandmarks(scene,mapData,this.disposables);
     splitInstances(scene);
-    this.staticCells=collectStaticCells(scene,this.skyDome);
+    this.staticCells=collectStaticCells(scene,this.skyDome).filter(cell=>cell.object!==this.jet);
     for(const {object} of this.staticCells) if(object instanceof THREE.Mesh) object.matrixAutoUpdate=false;
     // The playable world is the local OSM scene. A key alone must never
     // replace it with terrain imagery during play.
@@ -603,8 +644,8 @@ export class ThreeRenderer {
     for (const stop of this.tasteStops?.placed ?? []) {
       if (stop.facadePoiId !== undefined) modeledPoiIds.add(stop.facadePoiId);
     }
-    this.shopMounts = computeShopMounts(mapData, modeledPoiIds);
-    this.streetMounts = computeStreetSigns(mapData);
+    this.shopMounts = new SpatialGrid(computeShopMounts(mapData, modeledPoiIds), m=>[m.x,m.z,m.x,m.z]);
+    this.streetMounts = new SpatialGrid(computeStreetSigns(mapData), m=>[m.x,m.z,m.x,m.z]);
 
     // Dynamic entities
     this.tramGroup = new THREE.Group();
@@ -786,11 +827,13 @@ export class ThreeRenderer {
       fog: false,
       uniforms: {
         uTime: { value: 0 },
+        uEvening: { value: 0 },
       },
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `
         varying vec3 vDir;
         uniform float uTime;
+        uniform float uEvening;
         float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p){
           vec2 i = floor(p), f = fract(p);
@@ -804,22 +847,43 @@ export class ThreeRenderer {
         }
         void main(){
           vec3 d = normalize(vDir);
-          vec3 horizon = vec3(0.80, 0.88, 0.94);
-          vec3 zenith = vec3(0.24, 0.52, 0.80);
+          vec3 dayHorizon = vec3(0.80, 0.88, 0.94);
+          vec3 dayZenith = vec3(0.24, 0.52, 0.80);
+          vec3 eveHorizon = vec3(0.27, 0.21, 0.34);
+          vec3 eveZenith = vec3(0.035, 0.068, 0.145);
+          vec3 horizon = mix(dayHorizon, eveHorizon, uEvening);
+          vec3 zenith = mix(dayZenith, eveZenith, uEvening);
           vec3 col = mix(horizon, zenith, smoothstep(-0.02, 0.65, d.y));
+          // Warm western winter twilight afterglow along the horizon in evening mode
+          if(uEvening > 0.01){
+            float duskBand = exp(-abs(d.y - 0.03) * 7.5);
+            float west = max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(-0.78, 0.0, 0.62))));
+            col += vec3(0.36, 0.17, 0.13) * duskBand * (0.35 + 0.65 * pow(west, 2.2)) * uEvening;
+            if(d.y > 0.18){
+              vec2 starUv = floor(d.xz / (d.y + 0.35) * 140.0);
+              float st = hash(starUv);
+              if(st > 0.9965){
+                float tw = 0.65 + 0.35 * sin(uTime * 2.4 + st * 90.0);
+                col += vec3(0.85, 0.90, 1.0) * smoothstep(0.18, 0.48, d.y) * tw * uEvening * 0.85;
+              }
+            }
+          }
           // Soft winter clouds above horizon
           if(d.y > 0.03){
             vec2 uv = d.xz / (d.y + 0.16) * 0.85 + vec2(uTime * 0.005, uTime * 0.002);
             float c = smoothstep(0.46, 0.82, fbm(uv));
             float fade = smoothstep(0.03, 0.22, d.y);
-            vec3 cloudCol = mix(vec3(0.84, 0.88, 0.92), vec3(0.99, 0.96, 0.92), smoothstep(0.45, 0.85, c));
-            col = mix(col, cloudCol, c * 0.58 * fade);
+            vec3 dayCloud = mix(vec3(0.84, 0.88, 0.92), vec3(0.99, 0.96, 0.92), smoothstep(0.45, 0.85, c));
+            vec3 eveCloud = mix(vec3(0.11, 0.14, 0.23), vec3(0.32, 0.22, 0.28), smoothstep(0.45, 0.85, c));
+            vec3 cloudCol = mix(dayCloud, eveCloud, uEvening);
+            col = mix(col, cloudCol, c * mix(0.58, 0.48, uEvening) * fade);
           }
-          // World-locked afternoon sun matching directional light
+          // World-locked afternoon sun matching directional light (fades out in evening)
           vec3 sunDir = normalize(vec3(-0.52, 0.56, 0.34));
           float s = max(0.0, dot(d, sunDir));
-          col += vec3(0.32, 0.24, 0.12) * pow(s, 18.0) + vec3(0.65, 0.55, 0.35) * pow(s, 180.0);
-          if(s > 0.9990) col = vec3(1.0, 0.98, 0.90);
+          float dayFactor = 1.0 - uEvening;
+          col += (vec3(0.32, 0.24, 0.12) * pow(s, 18.0) + vec3(0.65, 0.55, 0.35) * pow(s, 180.0)) * dayFactor;
+          if(s > 0.9990 && dayFactor > 0.5) col = vec3(1.0, 0.98, 0.90);
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -835,8 +899,16 @@ export class ThreeRenderer {
     mat: THREE.Material,
     castShadow = false,
     receiveShadow = true,
+    followTerrain = false,
   ) {
     if (!geo) return null;
+    if(followTerrain&&this.mapData.terrain){
+      const pos=geo.getAttribute('position');
+      for(let i=0;i<pos.count;i++){
+        pos.setY(i,pos.getY(i)+this.terrainHeight(pos.getX(i),pos.getZ(i)));
+      }
+      geo.computeVertexNormals();
+    }
     const chunks=chunkGeometry(geo);if(chunks.length>1){let first:THREE.Mesh|null=null;for(const chunk of chunks){const cell=new THREE.Mesh(chunk,mat);cell.castShadow=castShadow;cell.receiveShadow=receiveShadow;cell.matrixAutoUpdate=false;this.scene.add(cell);this.disposables.push(chunk);first??=cell;}return first;}geo=chunks[0];
     const mesh = new THREE.Mesh(geo, mat);
     mesh.matrixAutoUpdate=false;
@@ -867,19 +939,41 @@ export class ThreeRenderer {
     const depth = b[3] - b[1];
 
     // 1. Snowy terrain plane. River water is deliberately above it so the flat snow base cannot cover Porsuk.
-    const groundGeo = new THREE.PlaneGeometry(width + 800, depth + 800);
-    groundGeo.rotateX(-Math.PI / 2);
     this.textures.snowMap.repeat.set(Math.max(40, Math.round((width + 800) / 36)), Math.max(40, Math.round((depth + 800) / 36)));
     const groundMat = new THREE.MeshStandardMaterial({
       map: this.textures.snowMap,
       roughness: 0.92,
       metalness: 0.0,
     });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.position.set((b[0] + b[2]) / 2, -0.02, (b[1] + b[3]) / 2);
-    ground.receiveShadow = true;
-    this.scene.add(ground);
-    this.disposables.push(groundGeo, groundMat);
+    const west=b[0]-400,north=b[1]-400,east=b[2]+400,south=b[3]+400;
+    const groundPatch=(x0:number,z0:number,x1:number,z1:number,elevated=false)=>{
+      if(x1<=x0||z1<=z0)return;
+      const w=x1-x0,d=z1-z0;
+      const geo=new THREE.PlaneGeometry(w,d,elevated?Math.ceil(w/6):1,elevated?Math.ceil(d/6):1);
+      geo.rotateX(-Math.PI/2);
+      geo.translate((x0+x1)/2,-.035,(z0+z1)/2);
+      const pos=geo.getAttribute('position'),uv=geo.getAttribute('uv');
+      for(let i=0;i<pos.count;i++){
+        const x=pos.getX(i),z=pos.getZ(i);
+        uv.setXY(i,(x-west)/(east-west),(south-z)/(south-north));
+        if(elevated)pos.setY(i,this.terrainHeight(x,z)-.075);
+      }
+      if(elevated)geo.computeVertexNormals();
+      const mesh=new THREE.Mesh(geo,groundMat);
+      mesh.receiveShadow=true;
+      this.scene.add(mesh);
+      this.disposables.push(geo);
+    };
+    const grid=data.terrain;
+    if(grid){
+      const x0=grid.x,z0=grid.z,x1=x0+(grid.cols-1)*grid.stepX,z1=z0+(grid.rows-1)*grid.stepZ;
+      groundPatch(west,north,east,z0);
+      groundPatch(west,z1,east,south);
+      groundPatch(west,z0,x0,z1);
+      groundPatch(x1,z0,east,z1);
+      groundPatch(x0,z0,x1,z1,true);
+    }else groundPatch(west,north,east,south);
+    this.disposables.push(groundMat);
 
     // 2. Winter Parks, Green Areas, Sports Courts & Playgrounds (Kanlıkavak, Sazova, Adalar, neighborhood parks)
     const parkB = new GeoBuilder();
@@ -891,7 +985,7 @@ export class ThreeRenderer {
       roughness: 0.94,
     });
     this.disposables.push(parkMat);
-    this.addMesh(parkB.toGeometry(), parkMat, false, true);
+    this.addMesh(parkB.toGeometry(), parkMat, false, true, true);
 
     // Real OSM Playgrounds, Sports Pitches & Tracks inside parks
     const playB = new GeoBuilder();
@@ -906,8 +1000,8 @@ export class ThreeRenderer {
     const playMat = new THREE.MeshStandardMaterial({ color: 0xb67b63, roughness: 0.88 });
     const courtMat = new THREE.MeshStandardMaterial({ color: 0x5c7c73, roughness: 0.86 });
     this.disposables.push(playMat, courtMat);
-    this.addMesh(playB.toGeometry(), playMat, false, true);
-    this.addMesh(courtB.toGeometry(), courtMat, false, true);
+    this.addMesh(playB.toGeometry(), playMat, false, true, true);
+    this.addMesh(courtB.toGeometry(), courtMat, false, true, true);
 
     // Real OSM Park Benches, Picnic Tables & Stone Fountains (Kanlıkavak, Sazova, Adalar)
     if ((data.benches || []).length) {
@@ -934,7 +1028,7 @@ export class ThreeRenderer {
       this.disposables.push(fMat, fWaterMat, basinGeo, colGeo, waterGeo);
       for (const [fx, fz] of (data.fountains || []).slice(0, 40)) {
         const fg = new THREE.Group();
-        fg.position.set(fx, 0.04, fz);
+        fg.position.set(fx, 0.04+this.terrainHeight(fx,fz), fz);
         const basin = new THREE.Mesh(basinGeo, fMat);
         basin.position.y = 0.32;
         basin.castShadow = true;
@@ -1111,9 +1205,24 @@ export class ThreeRenderer {
       }
 
       // Raised sidewalk flanking road
-      const line: RoadPoint[] = road.bridge
+      let line: RoadPoint[] = road.bridge
         ? road.points.map((p, i) => ({ p, left: road.width / 2, right: road.width / 2, bend: i > 0 && i < road.points.length - 1 }))
         : fitRoad(road.points, road.width, sharedSpatial(data).buildings);
+      if(grid){
+        const right=grid.x+(grid.cols-1)*grid.stepX,bottom=grid.z+(grid.rows-1)*grid.stepZ;
+        line=line.flatMap((p,i)=>{
+          const next=line[i+1];
+          if(!next||Math.max(p.p[0],next.p[0])<grid.x||Math.min(p.p[0],next.p[0])>right||
+            Math.max(p.p[1],next.p[1])<grid.z||Math.min(p.p[1],next.p[1])>bottom)return [p];
+          const count=Math.max(1,Math.ceil(distance(p.p,next.p)/5));
+          return Array.from({length:count},(_,k):RoadPoint=>{
+            if(k===0)return p;
+            const t=k/count;
+            return {p:[p.p[0]+(next.p[0]-p.p[0])*t,p.p[1]+(next.p[1]-p.p[1])*t],
+              left:p.left+(next.left-p.left)*t,right:p.right+(next.right-p.right)*t,bend:false};
+          });
+        });
+      }
       addFittedRibbon(sidewalkB, line, road.width, pedestrian ? 0.3 : 1.4, baseY - 0.012, 2, 5, road.bridge ? 0.45 : 0.09, pedestrian ? undefined : curbB);
 
       if (pedestrian) {
@@ -1174,7 +1283,7 @@ export class ThreeRenderer {
 
     const crossingMat = new THREE.MeshStandardMaterial({color:0xede9db,roughness:.9});
     this.disposables.push(crossingMat);
-    if(crossingB.pos.length)this.addMesh(crossingB.toGeometry(),crossingMat,false,true);
+    if(crossingB.pos.length)this.addMesh(crossingB.toGeometry(),crossingMat,false,true, true);
     const asphaltMat = new THREE.MeshStandardMaterial({
       map: this.textures.asphaltMap,
       roughnessMap: this.textures.asphaltRoughness,
@@ -1198,21 +1307,21 @@ export class ThreeRenderer {
       roughness: 0.9,
     });
     this.disposables.push(asphaltMat, pavingMat, sidewalkMat, curbMat);
-    this.addMesh(asphaltB.toGeometry(), asphaltMat, false, true);
+    this.addMesh(asphaltB.toGeometry(), asphaltMat, false, true, true);
     if(threeLaneAsphaltB.pos.length){
       const threeLaneMat=asphaltMat.clone();
       threeLaneMat.map=this.textures.threeLaneAsphaltMap;
       this.disposables.push(threeLaneMat);
-      this.addMesh(threeLaneAsphaltB.toGeometry(),threeLaneMat,false,true);
+      this.addMesh(threeLaneAsphaltB.toGeometry(),threeLaneMat,false,true, true);
     }
     if(museumCyclewayB.pos.length){
       const cyclewayMat=new THREE.MeshStandardMaterial({color:0x668c91,roughness:.9});
       this.disposables.push(cyclewayMat);
-      this.addMesh(museumCyclewayB.toGeometry(),cyclewayMat,false,true);
+      this.addMesh(museumCyclewayB.toGeometry(),cyclewayMat,false,true, true);
     }
-    this.addMesh(pavingB.toGeometry(), pavingMat, false, true);
-    this.addMesh(sidewalkB.toGeometry(), sidewalkMat, false, true);
-    this.addMesh(curbB.toGeometry(), curbMat, true, true);
+    this.addMesh(pavingB.toGeometry(), pavingMat, false, true, true);
+    this.addMesh(sidewalkB.toGeometry(), sidewalkMat, false, true, true);
+    this.addMesh(curbB.toGeometry(), curbMat, true, true, true);
 
     const ironMat = new THREE.MeshStandardMaterial({
       color: 0x20353f,
@@ -1253,8 +1362,8 @@ export class ThreeRenderer {
     const ballastMat = new THREE.MeshStandardMaterial({ color: 0x7b8186, roughness: 0.95 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x626b73, roughness: 0.28, metalness: 0.88 });
     this.disposables.push(ballastMat, railMat);
-    this.addMesh(ballastB.toGeometry(), ballastMat, false, true);
-    this.addMesh(railB.toGeometry(), railMat, false, true);
+    this.addMesh(ballastB.toGeometry(), ballastMat, false, true, true);
+    this.addMesh(railB.toGeometry(), railMat, false, true, true);
 
     // 6. Eskişehir Buildings (4 PBR Facade Styles + Commercial Ground Floors + 3D Balconies + Sloped Terracotta Roofs)
     // Detect Masal Şatosu in Sazova Park so we replace its flat OSM box with a dedicated 3D fairy-tale castle!
@@ -1286,6 +1395,8 @@ export class ThreeRenderer {
     }
 
     const facadeBuilders = this.textures.facades.map(() => new GeoBuilder(true));
+    const residentialFacadeB = new GeoBuilder(true);
+    const solidFacadeB = new GeoBuilder(true);
     const shopfrontB = new GeoBuilder();
     const canopies = new GeoBuilder(true);
     const pitchedRoofB = new GeoBuilder();
@@ -1294,32 +1405,42 @@ export class ThreeRenderer {
     const balconyRails: THREE.Matrix4[] = [];
     const chimneys: THREE.Matrix4[] = [];
     const retailAmenityTypes=new Set(['cafe','restaurant','fast_food','food_court','pharmacy','bank','atm','hotel','pub','bar','bakery','pastry','hairdresser','cinema','theatre','clinic','doctors','dentist']);
+    const terrainEast=grid?grid.x+(grid.cols-1)*grid.stepX:0;
+    const terrainSouth=grid?grid.z+(grid.rows-1)*grid.stepZ:0;
+    const roadIndex=sharedSpatial(data).roads;
+    const modeledBuildings=new Set(data.pois.filter(p=>venueIds.has(p.id)&&!attached.has(p.id)).map(p=>venueFootprintId(p.id)));
+    const buildingRingsByBounds=new Map<string,Building>();
     const shopBuildingIds=new Set<number>();
-    const buildingIndex=sharedSpatial(data).buildings;
     for(const poi of data.pois){
       if(!poi.tags?.shop&&!retailAmenityTypes.has(poi.type))continue;
-      let best:Building|undefined,bestDistance=18;
-      for(const candidate of buildingIndex.query(poi.x,poi.z,18)){
-        const ring=buildingOutline(candidate.points),d=inside([poi.x,poi.z],ring)?0:nearPath([poi.x,poi.z],ring);
-        if(d<bestDistance){best=candidate;bestDistance=d;}
-      }
+      const best=placeBuilding(data,poi);
       if(best)shopBuildingIds.add(best.id);
     }
 
     for (const building of data.buildings) {
-      if (castleBuildingIds.has(building.id)||building.id===207891035) continue;
+      if (castleBuildingIds.has(building.id)||building.id===207891035||building.id===SUMER_78_BUILDING_ID
+        ||isLocalKonak(building)||modeledBuildings.has(building.id)) continue;
       const h = building.height;
       const outline = buildingOutline(building.points);
       if (outline.length < 4) continue;
+      const boundsKey=building.bounds.join(',');
+      const previousBuilding=buildingRingsByBounds.get(boundsKey);
+      const previous=previousBuilding&&buildingOutline(previousBuilding.points);
+      if(previous&&previous.length===outline.length){
+        const start=previous.findIndex(([x,z])=>x===outline[0][0]&&z===outline[0][1]);
+        if(start>=0&&outline.slice(0,-1).every(([x,z],i)=>{
+          const other=previous[(start+i)%(previous.length-1)];
+          return x===other[0]&&z===other[1];
+        }))continue;
+      }
+      buildingRingsByBounds.set(boundsKey,building);
       const style = Math.abs(building.id) % facadeBuilders.length;
       const fb = facadeBuilders[style];
       const tint = buildingTint(building.tags['building:facade:colour']||building.tags['building:colour']||building.tags['building:facade:color'], building.id,building.tags['building:facade:material']||building.tags['building:material']||'');
       const cx = (building.bounds[0] + building.bounds[2]) / 2;
       const cz = (building.bounds[1] + building.bounds[3]) / 2;
       const distCenter = distHub(cx, cz);
-      const hasShopGround = h >= 3 && (shopBuildingIds.has(building.id)||!!building.tags.shop||retailAmenityTypes.has(building.tags.amenity||''));
-      const shopHeight=Math.min(3.1,h);
-      const wallStartY = hasShopGround ? shopHeight : 0;
+      const retail = h >= 3 && (shopBuildingIds.has(building.id)||!!building.tags.shop||retailAmenityTypes.has(building.tags.amenity||''));
 
       // Centroid for sloped hip roof
       const ringPts = outline.slice(0, -1);
@@ -1335,10 +1456,22 @@ export class ThreeRenderer {
       const roofShape=(building.tags['roof:shape']||'').toLowerCase();
       const kind=(building.tags.building||'yes').toLowerCase();
       const houseLike=['house','detached','semidetached_house','bungalow','cabin','terrace','hut','barn'].includes(kind);
+      const industrial=['industrial','warehouse','factory','hangar','shed','storage_tank'].includes(kind);
       const footprintArea=ringPts.reduce((sum,p,i)=>{const q=ringPts[(i+1)%ringPts.length];return sum+p[0]*q[1]-q[0]*p[1];},0)/2;
+      const residential=!building.tags.amenity||retail?residentialStyle(cx,cz,kind,h,Math.abs(footprintArea),span):undefined;
+      const frontage=residential||retail?streetFacade(outline,roadIndex):0;
+      if(grid){
+        const anchored=building.bounds[0]<terrainEast&&building.bounds[2]>grid.x
+          &&building.bounds[1]<terrainSouth&&building.bounds[3]>grid.z;
+        const elevation=anchored?this.terrainHeight(cx,cz):0;
+        for(const builder of [fb,solidFacadeB,residentialFacadeB,shopfrontB,canopies,pitchedRoofB,flatRoofB]){
+          builder.elevation=elevation;
+          builder.terrainFoot=anchored?this.terrainHeight:flatTerrainFoot;
+        }
+      }
       const smallMappedHouse=kind==='yes'&&building.levels<=2&&Math.abs(footprintArea)<150&&span<24&&distCenter>220;
       const explicitPitched=['gabled','hipped','pyramidal','half-hipped','crosspitched','gambrel','mansard','round','onion','cone','dome','skillion'].includes(roofShape);
-      const inferredPitched=!roofShape&&(houseLike||smallMappedHouse);
+      const inferredPitched=!roofShape&&(residential==='house'||houseLike||smallMappedHouse);
       const usePitchedRoof = h < 26 && span < 42 && span > 4 && inside([meanX, meanZ], ringPts)&&(explicitPitched||inferredPitched);
       const taggedRoofHeight=parseFloat(building.tags['roof:height']||'');
       const roofPeak = h + (Number.isFinite(taggedRoofHeight)&&taggedRoofHeight>0?Math.min(8,taggedRoofHeight):Math.min(2.6, Math.max(1.1, span * 0.085)));
@@ -1353,6 +1486,9 @@ export class ThreeRenderer {
         const nx = dz;
         const nz = -dx;
         const uRepeat = Math.max(0.25, Math.round(len / 3.2) * 0.5);
+        const hasShopGround=retail&&i===frontage;
+        const shopHeight=Math.min(3.1,h);
+        const wallStartY=hasShopGround?shopHeight:0;
 
         // Commercial ground-floor shopfront band
         if (hasShopGround) {
@@ -1386,7 +1522,11 @@ export class ThreeRenderer {
         }
 
         // Upper (or full) PBR apartment facade
-        if (h > wallStartY + 0.2) {
+        if(residential&&h>wallStartY+.2&&(residential==='house'||i===frontage)){
+          addResidentialWall(residentialFacadeB,a,p,h,wallStartY,tint,residential,i===frontage);
+        }else if(industrial&&h>wallStartY+.2){
+          addCladWall(solidFacadeB,a,p,h,wallStartY,tint.map(value=>value*.70) as V3);
+        }else if (h > wallStartY + 0.2) {
           const vRepeat = (h - wallStartY) / 6.2;
           fb.quad(
             [p[0], wallStartY, p[1]],
@@ -1403,7 +1543,7 @@ export class ThreeRenderer {
         }
 
         // 3D Balconies on central residential apartments (cast real shadows onto facades!)
-        if (distCenter < 260 && len > 5.5 && h >= 9.0 && (building.id + i) % 2 === 0 && balconySlabs.length < 1800) {
+        if (residential!=='house' && !industrial && distCenter < 260 && len > 5.5 && h >= 9.0 && (building.id + i) % 2 === 0 && balconySlabs.length < 1800) {
           const floors = Math.min(6, Math.floor((h - 3.2) / 3.1));
           const wallYaw = Math.atan2(dx, -dz);
           const bx = (a[0] + p[0]) / 2 + nx * 0.48;
@@ -1478,6 +1618,7 @@ export class ThreeRenderer {
         metalness: 0.08,
       });
       this.disposables.push(mat);
+      this.eveningFacadeMats.push(mat);
       this.addMesh(facadeBuilders[i].toGeometry(), mat, true, true);
     }
 
@@ -1490,6 +1631,7 @@ export class ThreeRenderer {
       roughness: 1.0,
       metalness: 0.12,
     });
+    this.eveningShopMat = shopMat;
     const pitchedRoofMat = new THREE.MeshStandardMaterial({
       map: this.textures.roofMap,
       bumpMap: this.textures.roofBump,
@@ -1506,6 +1648,11 @@ export class ThreeRenderer {
     const chimneyMat = new THREE.MeshStandardMaterial({ color: 0x7b4c3f, roughness: 0.9 });
     this.disposables.push(shopMat, pitchedRoofMat, flatRoofMat, concreteMat, railGlassMat, chimneyMat);
 
+    const solidFacadeMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.87});
+    const residentialFacadeMat=new THREE.MeshStandardMaterial({map:this.textures.residentialFacade,vertexColors:true,roughness:.87});
+    this.disposables.push(solidFacadeMat,residentialFacadeMat);
+    this.addMesh(residentialFacadeB.toGeometry(),residentialFacadeMat,true,true);
+    this.addMesh(solidFacadeB.toGeometry(),solidFacadeMat,true,true);
     this.addMesh(shopfrontB.toGeometry(), shopMat, true, true);
     const canopyMaterial=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
     this.disposables.push(canopyMaterial);
@@ -1526,6 +1673,9 @@ export class ThreeRenderer {
     this.buildTramStops(data);
     this.buildPorsukWaterfront(data);
     this.tasteStops = new TasteStops3D(this.scene, data, castlePos, this.textures.contactShadow);
+    if (data.buildings.some(b => b.id === SUMER_78_BUILDING_ID)) {
+      this.sumer78 = new Sumer78Cafe(this.scene, data, this.textures.contactShadow);
+    }
 
     // 8. Winter Trees (real OSM trees + riverside & boulevard & park trees)
     this.buildTrees(data);
@@ -1761,7 +1911,7 @@ export class ThreeRenderer {
         }
       }
       const g = new THREE.Group();
-      g.position.set(stop.x, 0.08, stop.z);
+      g.position.set(stop.x, 0.08+this.terrainHeight(stop.x,stop.z), stop.z);
       g.rotation.y = -yaw;
 
       for (const zz of [-2.4, 0, 2.4]) {
@@ -1910,8 +2060,7 @@ export class ThreeRenderer {
     this.signRefreshPos = [px, pz];
 
     // 1. Closest 36 real OSM shops/cafes/landmarks within 175 m get crisp 512x128 illuminated 3D signboards
-    const nearShops = this.shopMounts
-      .filter(m=>Math.abs(m.x-px)<175 && Math.abs(m.z-pz)<175)
+    const nearShops = this.shopMounts.query(px,pz,175)
       .map(m => ({ m, d: Math.hypot(m.x - px, m.z - pz) }))
       .filter(e => e.d < 175)
       .sort((a, b) => a.d - b.d)
@@ -1923,8 +2072,7 @@ export class ThreeRenderer {
     }
 
     this.pendingShops=nearShops.map(e=>e.m).reverse();
-    const nearStreets = this.streetMounts
-      .filter(m=>Math.abs(m.x-px)<130 && Math.abs(m.z-pz)<130)
+    const nearStreets = this.streetMounts.query(px,pz,130)
       .map(m=>({m,d:Math.hypot(m.x-px,m.z-pz)}))
       .filter(e=>e.d<130).sort((a,b)=>a.d-b.d).slice(0,16);
     const keepStreetIds=new Set(nearStreets.map(e=>e.m.id));
@@ -1968,7 +2116,7 @@ export class ThreeRenderer {
       let group = this.activeShopSigns.get(m.poi.id);
       if (!group) {
         group = new THREE.Group();
-        group.position.set(m.x, m.y, m.z);
+        group.position.set(m.x, m.y+this.terrainHeight(m.x,m.z), m.z);
         group.rotation.y = m.yaw;
 
         let tex = this.shopSignTexCache.get(m.poi.id);
@@ -2038,7 +2186,7 @@ export class ThreeRenderer {
       let group = this.activeStreetSigns.get(m.id);
       if (!group) {
         group = new THREE.Group();
-        group.position.set(m.x, 0.06, m.z);
+        group.position.set(m.x, 0.06+this.terrainHeight(m.x,m.z), m.z);
         group.rotation.y = m.yaw;
 
         const texKey = `${m.isAvenue ? 'A' : 'S'}:${m.name}`;
@@ -2189,7 +2337,7 @@ export class ThreeRenderer {
         priority:95-d*.25,poiId:p.id});
     }
     // Real nearby OSM shops, cafes, museums, parks (within 95m)
-    for (const m of this.shopMounts) {
+    for (const m of this.shopMounts.query(px,pz,240)) {
       const d = Math.hypot(m.x - px, m.z - pz);
       const maxD = m.poi.type === 'park' || m.poi.type === 'museum' || m.poi.type === 'attraction' ? 240 : 92;
       if (d < maxD) {
@@ -2215,7 +2363,7 @@ export class ThreeRenderer {
     const vec = new THREE.Vector3();
     for (const c of candidates) {
       if (out.length >= 11) break;
-      vec.set(c.wx, c.wy, c.wz);
+      vec.set(c.wx, c.wy+this.terrainHeight(c.wx,c.wz), c.wz);
       vec.project(this.camera);
       // Behind camera or outside viewport margin
       if (vec.z >= 1 || vec.z < -1) continue;
@@ -2250,7 +2398,11 @@ export class ThreeRenderer {
     if (!matrices.length) return;
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
-    for (let i = 0; i < matrices.length; i++) inst.setMatrixAt(i, matrices[i]);
+    for (let i = 0; i < matrices.length; i++) {
+      const matrix=matrices[i];
+      matrix.elements[13]+=this.terrainHeight(matrix.elements[12],matrix.elements[14]);
+      inst.setMatrixAt(i,matrix);
+    }
     inst.instanceMatrix.needsUpdate = true;
     inst.castShadow = castShadow;
     inst.receiveShadow = true;
@@ -2398,19 +2550,19 @@ export class ThreeRenderer {
         dummy.rotation.set(0, rot, 0);
         dummy.scale.set(scale, scale, scale);
 
-        dummy.position.set(x, 1.35 * scale, z);
+        dummy.position.set(x, this.terrainHeight(x,z)+1.35 * scale, z);
         dummy.updateMatrix();
         trunks.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, 3.4 * scale, z);
+        dummy.position.set(x, this.terrainHeight(x,z)+3.4 * scale, z);
         dummy.updateMatrix();
         lowers.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, 5.1 * scale, z);
+        dummy.position.set(x, this.terrainHeight(x,z)+5.1 * scale, z);
         dummy.updateMatrix();
         uppers.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, 5.85 * scale, z);
+        dummy.position.set(x, this.terrainHeight(x,z)+5.85 * scale, z);
         dummy.updateMatrix();
         caps.setMatrixAt(i, dummy.matrix);
       });
@@ -2442,17 +2594,17 @@ export class ThreeRenderer {
         const tall = scale * 1.22;
         dummy.rotation.set(0, rot, 0);
 
-        dummy.position.set(x, 2.4 * tall, z);
+        dummy.position.set(x, this.terrainHeight(x,z)+2.4 * tall, z);
         dummy.scale.set(scale, tall, scale);
         dummy.updateMatrix();
         pTrunks.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, 5.6 * tall, z);
+        dummy.position.set(x, this.terrainHeight(x,z)+5.6 * tall, z);
         dummy.scale.set(scale * 1.05, tall * 1.25, scale * 1.05);
         dummy.updateMatrix();
         pCrowns.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, 6.45 * tall, z);
+        dummy.position.set(x, this.terrainHeight(x,z)+6.45 * tall, z);
         dummy.scale.set(scale * 0.96, tall * 0.72, scale * 0.96);
         dummy.updateMatrix();
         pSnows.setMatrixAt(i, dummy.matrix);
@@ -3116,9 +3268,21 @@ export class ThreeRenderer {
     }
     if (!points || points.length < 2) return;
     const b = new GeoBuilder();
-    addRoadRibbon(b, points, 0.36, 0.3, 1, 2);
+    const line=this.mapData.terrain?points.flatMap((p,i)=>{
+      const q=points[i+1];
+      if(!q)return [p];
+      const count=Math.max(1,Math.ceil(distance(p,q)/5));
+      return Array.from({length:count},(_,j):P=>[p[0]+(q[0]-p[0])*j/count,p[1]+(q[1]-p[1])*j/count]);
+    }):points;
+    addRoadRibbon(b, line, 0.36, 0.3, 1, 2);
     const geo = b.toGeometry();
     if (!geo) return;
+    if(this.mapData.terrain){
+      const vertices=geo.getAttribute('position');
+      for(let i=0;i<vertices.count;i++){
+        vertices.setY(i,vertices.getY(i)+this.terrainHeight(vertices.getX(i),vertices.getZ(i)));
+      }
+    }
     const mat = new THREE.MeshStandardMaterial({
       color: 0x0ec4cc,
       emissive: 0x09a8b0,
@@ -3169,9 +3333,10 @@ export class ThreeRenderer {
       this.jet.rotation.y=Math.PI*.5+Math.atan2(90*Math.PI*Math.cos(t*Math.PI)/19,1040/19);
     }
     const now=performance.now();if(this.frameAt){const sample=Math.min(100,Math.max(0,now-this.frameAt));this.frameMs=this.frameMs*.9+sample*.1;}this.frameAt=now;
-    if(now-this.autoAt>650){if(this.frameMs>23)this.resolutionScale=Math.max(.56,this.resolutionScale-.075);else if(this.frameMs<17.5)this.resolutionScale=Math.min(.92,this.resolutionScale+.012);this.autoAt=now;}
+    if(this.reelsCapture){this.resolutionScale=1.0;}
+    else if(now-this.autoAt>650){if(this.frameMs>23)this.resolutionScale=Math.max(.56,this.resolutionScale-.075);else if(this.frameMs<17.5)this.resolutionScale=Math.min(.92,this.resolutionScale+.012);this.autoAt=now;}
     const mobile=window.matchMedia('(pointer: coarse), (max-width: 760px)').matches;
-    const qualityDpr=mobile?[.68,.82,.98][state.quality]||.82:[.72,.84,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.84;
+    const qualityDpr=this.reelsCapture?1.5:mobile?[.68,.82,.98][state.quality]||.82:[.72,.84,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.84;
     const dpr = qualityDpr*this.resolutionScale;
     const w = Math.max(1, canvas.clientWidth || 1280);
     const h = Math.max(1, canvas.clientHeight || 720);
@@ -3199,8 +3364,9 @@ export class ThreeRenderer {
       this.camera.far=1800;this.camera.updateProjectionMatrix();
       this.cullX=Infinity;
     }
-    const cullRadius=mobile?[275,340,420][state.quality]||340:[235,350,560][state.quality]||350;
-    if(now-this.cullAt>160||Math.hypot(state.playerX-this.cullX,state.playerZ-this.cullZ)>7){updateCellVisibility(this.staticCells,state.playerX,state.playerZ,cullRadius);this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=now;}
+    const baseCull=mobile?[275,340,420][state.quality]||340:[235,350,560][state.quality]||350;
+    const cullRadius=state.evening?Math.min(baseCull,320):baseCull;
+    if(now-this.cullAt>160||Math.hypot(state.playerX-this.cullX,state.playerZ-this.cullZ)>12){updateCellVisibility(this.staticCells,state.playerX,state.playerZ,cullRadius,this.scene);this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=now;}
 
     // Camera
     this.camera.position.set(state.eye[0], state.eye[1], state.eye[2]);
@@ -3209,7 +3375,26 @@ export class ThreeRenderer {
 
     // Keep sky dome centered on camera & advance sky cloud drift
     this.skyDome.position.copy(this.camera.position);
-    (this.skyDome.material as THREE.ShaderMaterial).uniforms.uTime.value = state.clock;
+    const skyUniforms = (this.skyDome.material as THREE.ShaderMaterial).uniforms;
+    skyUniforms.uTime.value = state.clock;
+    const evening = Boolean(state.evening);
+    if (evening !== this.lastEvening) {
+      this.lastEvening = evening;
+      skyUniforms.uEvening.value = evening ? 1.0 : 0.0;
+      this.scene.background = new THREE.Color(evening ? 0x162033 : 0xcbdde9);
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.setHex(evening ? 0x182336 : 0xd2e1ee);
+      }
+      this.hemi.color.setHex(evening ? 0x4c6896 : 0xc2dbf0);
+      this.hemi.groundColor.setHex(evening ? 0x262634 : 0x6f7782);
+      this.hemi.intensity = evening ? 0.56 : 0.85;
+      this.sun.color.setHex(evening ? 0x8aaad8 : 0xfff0d9);
+      this.sun.intensity = evening ? 0.68 : 2.35;
+      this.scene.environmentIntensity = evening ? 0.36 : 0.78;
+      this.renderer.toneMappingExposure = evening ? 1.18 : 1.06;
+      for (const fm of this.eveningFacadeMats) fm.emissiveIntensity = evening ? 1.55 : 0.72;
+      if (this.eveningShopMat) this.eveningShopMat.emissiveIntensity = evening ? 1.25 : 0.34;
+    }
 
     // Animate Porsuk River water ripples & gently bobbing boats
     this.textures.waterNormal.offset.set(state.clock * 0.035, state.clock * 0.02);
@@ -3219,17 +3404,24 @@ export class ThreeRenderer {
     }
 
     // Stream high-res street-facing 3D shop signboards, Turkish street signs & animated taste-stop crowds
-    const moved=Math.hypot(state.playerX-this.signRefreshPos[0],state.playerZ-this.signRefreshPos[1]);
-    if(moved>7)this.updateNearbySignage(state.playerX, state.playerZ);
-    this.streamSigns();
-    if(this.tasteStops&&now-this.tasteStopUpdateAt>120){this.tasteStops.update(state.clock,state.playerX,state.playerZ);this.tasteStopUpdateAt=now;}
+    if (!state.fastMoving) {
+      const moved=Math.hypot(state.playerX-this.signRefreshPos[0],state.playerZ-this.signRefreshPos[1]);
+      if(moved>10)this.updateNearbySignage(state.playerX, state.playerZ);
+      this.streamSigns();
+    }
+    if(this.tasteStops&&now-this.tasteStopUpdateAt>120){this.tasteStops.update(state.clock,state.playerX,state.playerZ);this.sumer78?.update(state.clock,state.playerX,state.playerZ,evening);this.tasteStopUpdateAt=now;}
 
     // Texel-snapped directional sun shadow frustum following the player
-    const snap = 2.0;
-    const sx = Math.round(state.playerX / snap) * snap;
-    const sz = Math.round(state.playerZ / snap) * snap;
-    this.sun.target.position.set(sx, 0, sz);
-    this.sun.position.set(sx - 92, 100, sz + 60);
+    if(this.sun.castShadow){
+      const camera=this.sun.shadow.camera;
+      const texel=(camera.right-camera.left)/this.sun.shadow.mapSize.x;
+      const target=this.sun.target.position.set(state.playerX,0,state.playerZ);
+      for(const axis of [shadowRight,shadowUp]){
+        const offset=target.dot(axis);
+        target.addScaledVector(axis,Math.round(offset/texel)*texel-offset);
+      }
+      this.sun.position.copy(target).add(sunlightOffset);
+    }
 
     // Update cars
     const activeCarIds = new Set<string>();
@@ -3239,6 +3431,12 @@ export class ThreeRenderer {
       inst.root.visible = car.visible !== false;
       inst.root.position.set(car.x, car.y, car.z);
       inst.root.rotation.y = -car.yaw;
+      if(this.mapData.terrain){
+        const dx=Math.sin(car.yaw)*1.3,dz=-Math.cos(car.yaw)*1.3;
+        const ahead=this.terrainHeight(car.x+dx,car.z+dz),behind=this.terrainHeight(car.x-dx,car.z-dz);
+        inst.root.rotation.order='YXZ';
+        inst.root.rotation.x=Math.atan2(ahead-behind,2.6);
+      }
       if(inst.brake)inst.brake.color.setScalar(car.braking?1:.34);
       if(inst.lod)inst.lod.levels[1].distance=[65,110,170][state.quality]||110;
       for (const w of inst.wheels) {
@@ -3255,7 +3453,7 @@ export class ThreeRenderer {
     for (let j = 0; j < state.tram.length && j < this.tramCars.length; j++) {
       const t = state.tram[j];
       const tc = this.tramCars[j];
-      tc.group.position.set(t.x, 0, t.z);
+      tc.group.position.set(t.x, this.terrainHeight(t.x,t.z), t.z);
       tc.group.rotation.y = -t.yaw;
       if (j === 4) {
         tc.frontLight.color.setHex(t.headlightFront ? 0xfff5c0 : 0xd91c1c);
@@ -3296,7 +3494,7 @@ export class ThreeRenderer {
       this.woman.leftArm.rotation.x = seated?.53:-swing*.7;
       this.woman.rightArm.rotation.x = seated?.53:swing*.7;
       this.woman.shadow.visible=!state.onGondola;
-      this.woman.shadow.position.y = Math.max(-this.woman.root.position.y + .105, -2.5);
+      this.woman.shadow.position.y = Math.max(this.terrainHeight(state.playerX,state.playerZ)-this.woman.root.position.y + .105, -2.5);
     }
 
     // Update cat companion
@@ -3332,7 +3530,7 @@ export class ThreeRenderer {
     // Mission & destination beacons + street route
     if (state.missionPos) {
       this.missionBeacon.visible = true;
-      this.missionBeacon.position.set(state.missionPos[0], 4.8 + Math.sin(state.clock * 2.2) * 0.25, state.missionPos[1]);
+      this.missionBeacon.position.set(state.missionPos[0], this.terrainHeight(...state.missionPos)+4.8 + Math.sin(state.clock * 2.2) * 0.25, state.missionPos[1]);
       this.missionBeacon.rotation.y = state.clock * 1.4;
     } else {
       this.missionBeacon.visible = false;
@@ -3370,6 +3568,7 @@ export class ThreeRenderer {
     if (this.googleTiles) { this.scene.remove(this.googleTiles.group); this.googleTiles.dispose(); this.googleTiles = null; }
     this.googleCredits?.remove(); this.googleCredits = null;
     this.tasteStops?.dispose();
+    this.sumer78?.dispose();
     for (const group of [...this.activeShopSigns.values(), ...this.activeStreetSigns.values()]) this.disposeSign(group);
     this.activeShopSigns.clear();
     this.activeStreetSigns.clear();

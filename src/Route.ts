@@ -6,12 +6,19 @@ type Segment={from:number;to:number;a:P;b:P;cost:number;forward:boolean;reverse:
 type Graph={points:P[];edges:Edge[][];segments:Segment[]};
 const cached=new WeakMap<MapData,{walk?:Graph;drive?:Graph}>();
 const pedestrianRoads=new Set(['footway','path','steps','pedestrian','cycleway','corridor']);
+function directionTag(road:Path,driving:boolean){
+  const tags=road.tags||{};
+  if(!driving)return tags['oneway:foot']||'no';
+  return tags['oneway:motorcar']||tags['oneway:motor_vehicle']||tags.oneway
+    ||(road.type==='motorway'||tags.junction==='roundabout'?'yes':'no');
+}
 export function roadAllowsCars(road:Path){const t=road.tags||{};const forbidden=new Set(['no','private','permit','customers','delivery','agricultural','forestry']);if(forbidden.has(t.access)||forbidden.has(t.vehicle)||forbidden.has(t.motor_vehicle)||forbidden.has(t.motorcar)||['construction','proposed','abandoned','platform'].includes(road.type))return false;if(pedestrianRoads.has(road.type)&&!['yes','designated'].includes(t.motor_vehicle))return false;if(road.type==='service'&&['driveway','parking_aisle','emergency_access'].includes(t.service)&&!['yes','designated'].includes(t.motor_vehicle))return false;return true;}
 function graph(data:MapData,driving:boolean){let entry=cached.get(data);if(!entry){entry={};cached.set(data,entry);}const key=driving?'drive':'walk';if(entry[key])return entry[key]!;
 const points:P[]=[],edges:Graph['edges']=[],segments:Segment[]=[],ids=new Map<string,number>();
 const node=(p:P)=>{const key=Math.round(p[0]*5)+','+Math.round(p[1]*5);let id=ids.get(key);if(id===undefined){id=points.length;ids.set(key,id);points.push(p);edges.push([]);}return id;};
 for(const road of data.roads){const tags=road.tags||{};if(driving?!roadAllowsCars(road):['no','private'].includes(tags.access)||tags.foot==='no')continue;if(!driving&&['motorway','motorway_link','trunk','trunk_link'].includes(road.type))continue;const bounds=data.bounds;
-for(let i=1;i<road.points.length;i++){const a=road.points[i-1],b=road.points[i];if([a,b].some(p=>p[0]<bounds[0]+2||p[0]>bounds[2]-2||p[1]<bounds[1]+2||p[1]>bounds[3]-2))continue;const from=node(a),to=node(b),cost=distance(a,b);if(cost<.01)continue;const oneWay=driving?tags.oneway:tags['oneway:foot'],forward=oneWay!=='-1',reverse=!['yes','1','true'].includes(oneWay);const segment={from,to,a,b,cost,forward,reverse};if(forward)edges[from].push({to,cost,segment});if(reverse)edges[to].push({to:from,cost,segment});segments.push(segment);}}
+const oneWay=directionTag(road,driving),forward=oneWay!=='-1',reverse=!['yes','1','true'].includes(oneWay);
+for(let i=1;i<road.points.length;i++){const a=road.points[i-1],b=road.points[i];if([a,b].some(p=>p[0]<bounds[0]+2||p[0]>bounds[2]-2||p[1]<bounds[1]+2||p[1]>bounds[3]-2))continue;const from=node(a),to=node(b),cost=distance(a,b);if(cost<.01)continue;const segment={from,to,a,b,cost,forward,reverse};if(forward)edges[from].push({to,cost,segment});if(reverse)edges[to].push({to:from,cost,segment});segments.push(segment);}}
 return entry[key]={points,edges,segments};}
 class Queue{items:{id:number;cost:number}[]=[];push(item:{id:number;cost:number}){const a=this.items;a.push(item);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(a[p].cost<=item.cost)break;a[i]=a[p];i=p;}a[i]=item;}pop(){const a=this.items,first=a[0],last=a.pop();if(a.length&&last){let i=0;while(i*2+1<a.length){let child=i*2+1;if(child+1<a.length&&a[child+1].cost<a[child].cost)child++;if(a[child].cost>=last.cost)break;a[i]=a[child];i=child;}a[i]=last;}return first;}}
 export function findStreetRoute(data:MapData,start:P,goal:P,driving=false){const g=graph(data,driving);if(!g.segments.length)return null;const index=sharedSpatial(data);

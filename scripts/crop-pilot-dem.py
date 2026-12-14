@@ -8,7 +8,8 @@ from PIL import Image
 def main():
     directory = Path(__file__).resolve().parent.parent / "map-data" / "adalar-odunpazari"
     source = directory / "copernicus-glo30-N39E030.tif"
-    west, south, east, north = 30.510, 39.762, 30.526, 39.779
+    # Wider than the building pilot so the terrain can blend at the edges.
+    west, south, east, north = 30.506, 39.758, 30.532, 39.771
     with Image.open(source) as image:
         dx, dy, _ = image.tag_v2[33550]
         pixel_x, pixel_y, _, lon, lat, _ = image.tag_v2[33922]

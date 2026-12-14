@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { buildingOutline, distance, length, sample, segmentDistance } from './MapData';
-import type { MapData, P, POI } from './MapData';
+import { buildingOutline, distance, inside, length, nearPath, sample, segmentDistance } from './MapData';
+import type { Building, MapData, P, POI } from './MapData';
 import {sharedSpatial} from './Spatial';
 
 export interface SignMount {
@@ -192,7 +192,27 @@ export function createTramStopTexture(name: string): THREE.CanvasTexture {
   return tex;
 }
 
-/** Precomputes street-facing 3D signboard mount positions for ALL real OSM POIs. */
+export function placeBuilding(data:MapData,poi:POI):Building|undefined {
+  if(poi.tags?.fixme==='Yaklaşık konum')return;
+  const point:P=[poi.x,poi.z];
+  const street=poi.tags?.['addr:street'],number=poi.tags?.['addr:housenumber'];
+  let best:Building|undefined,bestScore=Infinity;
+  for(const building of sharedSpatial(data).buildings.query(...point,18)){
+    if(poi.osm?.type==='way'&&building.id===poi.osm.id)return building;
+    const outline=buildingOutline(building.points);
+    const edge=nearPath(point,outline);
+    const contains=inside(point,outline);
+    const matchesAddress=street&&number&&building.tags?.['addr:street']===street&&building.tags?.['addr:housenumber']===number;
+    const score=contains?edge/(edge+1)-2:matchesAddress&&edge<=18?edge/19-1:edge;
+    if((contains||matchesAddress&&edge<=18||edge<=8)&&score<bestScore){
+      best=building;
+      bestScore=score;
+    }
+  }
+  return best;
+}
+
+/** Precomputes street-facing 3D signboard mount positions. */
 export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<number> = new Set()): SignMount[] {
   const mounts: SignMount[] = [];
   const usedSlots = new Set<string>();
@@ -209,7 +229,7 @@ export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<numb
 
   for (const poi of data.pois) {
     if (modeledPoiIds.has(poi.id) || !poi.name || poi.name.length < 2) continue;
-    if([6723756864,4937090319,207891035].includes(poi.id))continue;
+    if([6723756864,4937090319,207891035,1163087853].includes(poi.id))continue;
     if(poi.id===-260006){
       mounts.push({poi,x:poi.x,y:2.2,z:poi.z,yaw:0.51,width:3.2,height:0.85,freestanding:true});
       continue;
@@ -222,7 +242,8 @@ export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<numb
     let bestScore = Infinity;
     let chosen: { a: P; b: P; height: number } | null = null;
 
-    for (const building of index.buildings.query(poi.x,poi.z,18)) {
+    const building=placeBuilding(data,poi);
+    if (building) {
       const outline = buildingOutline(building.points);
       for (let i = 1; i < outline.length; i++) {
         const a = outline[i - 1];
@@ -259,12 +280,12 @@ export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<numb
       usedSlots.add(slot);
 
       const width = Math.min(5.2, Math.max(2.4, len * 0.62));
-      const signY = Math.min(height - 0.65, 3.35);
+      const signY = Math.max(1.2,Math.min(height - 0.55, 3.35));
       // Local +Z faces outward along (nx, 0, nz): Three.js rotation.y = atan2(nx, nz)
       mounts.push({
         poi,
         x,
-        y: Math.max(2.5, signY),
+        y: signY,
         z,
         yaw: Math.atan2(nx, nz),
         width,

@@ -28,6 +28,8 @@ for(let i=0;i<6;i++)elements.push(way(100+i,{highway:i%2?'residential':'pedestri
 elements.push(way(200,{highway:'residential',bridge:'yes',width:'8',name:'Deneme Köprü'},[[15,0],[70,0]]));
 elements.push(way(201,{highway:'residential',bridge:'yes',width:'8',name:'Çapraz Köprü'},[[-55,20],[-35,40],[-35,40]]));
 elements.push({id:250,type:'node',...position(106,98),tags:{shop:'cafe',name:'Test Kafe'}});
+elements.push(way(250,{shop:'books',name:'Test Kitapçı'},[[123,103],[129,103],[129,109],[123,109],[123,103]]));
+elements.push(way(250,{shop:'books',name:'Tekrarlanan Test Kitapçı'},[[123,103],[129,103],[129,109],[123,109],[123,103]]));
 elements.push(way(260,{leisure:'park',name:'Deneme Park'},[[-10,-40],[10,-40],[10,-20],[-10,-20],[-10,-40]]));
 elements.push({id:261,type:'node',...position(0,-30),tags:{natural:'tree'}});
 elements.push(way(264,{natural:'tree_row'},[[-12,-42],[12,-42]]));
@@ -52,6 +54,10 @@ assert.equal(data.fountains.length,1,'OSM fountains must be extracted');
 assert(data.pois.some(p=>p.name==='Kanlıkavak Çocuk Parkı'),'Named OSM park playgrounds/leisure places must be extracted as POIs');
 assert.equal(data.stops.length,1);
 assert.equal(data.places.length,1);
+const sameOsmNumber=data.pois.filter(p=>p.osm?.id===250);
+assert.deepEqual(sameOsmNumber.map(p=>p.osm.type),['node','way'],'Only repeated OSM elements should be dropped');
+assert.equal(new Set(sameOsmNumber.map(p=>p.id)).size,2,'Separate source objects need separate game IDs');
+assert.equal(sameOsmNumber[0].id,250,'An existing shop must retain its discovery ID');
 const shopMounts=computeShopMounts(data);
 assert(shopMounts.some(m=>m.poi.name==='Test Kafe'&&!m.freestanding),'Shop sign mount must attach to nearby building wall');
 const streetSigns=computeStreetSigns(data);
@@ -75,6 +81,45 @@ assert.throws(()=>md.validateMap({...data,buildings:[{...data.buildings[0],heigh
 assert.throws(()=>md.validateMap({...data,roads:[]}));
 
 const city=Object.create(City.prototype);
+if(process.argv.includes('--pilot')){
+  const source=path.join(__dirname,'../map-data/adalar-odunpazari/eskisehir-pilot.json');
+  const pilot=md.validateMap(JSON.parse(fs.readFileSync(source,'utf8')));
+  const {terrainSampler,terrainViewpoints}=load('Terrain');
+  assert(pilot.terrain,'Pilot needs the real elevation grid');
+  const ground=terrainSampler(pilot);
+  const game=Object.assign(Object.create(City.prototype),{mapData:pilot});
+  const rises=terrainViewpoints.map(({point})=>{
+    assert(!game.staticCollides(...point,.4),'Comparison viewpoint must be walkable');
+    assert.equal(game.groundOffset(...point),ground(...point));
+    return ground(...point);
+  });
+  assert(rises[2]-rises[0]>25,'Pilot preserves the rise from Atatürk Bulvarı to Kurşunlu');
+  for(const drive of [false,true]){
+    let start=terrainViewpoints[0].point;
+    let meters=0,grade=0;
+    for(const view of terrainViewpoints.slice(1)){
+      const route=findStreetRoute(pilot,start,view.point,drive);
+      assert(route,'Pilot route missing at '+view.name);
+      meters+=route.meters;
+      start=route.access;
+      for(let i=1;i<route.points.length;i++){
+        const a=route.points[i-1],b=route.points[i],length=md.distance(a,b);
+        const steps=Math.ceil(length*4),yaw=Math.atan2(b[0]-a[0],a[1]-b[1]);
+        let previous;
+        for(let j=0;steps&&j<=steps;j++){
+          const x=a[0]+(b[0]-a[0])*j/steps,z=a[1]+(b[1]-a[1])*j/steps;
+          const y=ground(x,z);
+          if(previous!==undefined)grade=Math.max(grade,Math.abs(y-previous)/(length/steps));
+          previous=y;
+          assert(!(drive?game.bodyStaticBlocked(game.carBody(x,z,yaw)):game.staticCollides(x,z,.4)),
+            view.name+' route is blocked');
+        }
+      }
+    }
+    assert(grade<.18,'Pilot route contains an artificial terrain step');
+    console.log('PASS: terrain',drive?'driving':'walking',meters+' m',Math.round(grade*100)+'% peak grade');
+  }
+}
 {
   const sled=Object.assign(Object.create(City.prototype),{
     x:0,z:0,yaw:0,actorYaw:0,clock:0,speed:0,keys:new Set(),car:{yaw:0},
@@ -101,7 +146,20 @@ const city=Object.create(City.prototype);
 }
 {
   const map=JSON.parse(fs.readFileSync(path.join(__dirname,'../public/eskisehir-osm.json'),'utf8'));
-  const game=Object.assign(Object.create(City.prototype),{mapData:map});
+  const game=Object.assign(Object.create(City.prototype),{
+    mapData:map,car:{x:0,z:0,yaw:0},clock:0,traffic:[],walkRoads:[],tramLine:[],
+  });
+  for(const name of ['Batıkent','Çamlıca','Emek','71 Evler','Ihlamurkent']){
+    const district=map.places.find(p=>p.name===name);
+    assert(district,name+' must be present on the city map');
+    const center=[district.x,district.z];
+    const roads=map.roads.map(road=>({road,distance:md.nearPath(center,road.points)}));
+    assert(roads.filter(({road,distance})=>road.name&&distance<750).length>=3,name+' must have named streets in view');
+    const nearest=roads.filter(({distance})=>distance<160).sort((a,b)=>a.distance-b.distance).map(({road})=>road);
+    const arrival=game.findSafePoint(nearest,false,center);
+    assert(md.distance([arrival.x,arrival.z],[district.x,district.z])<160,name+' must have a nearby safe arrival');
+  }
+  assert(map.pois.filter(p=>p.tags?.shop&&p.osm).length>300,'The city archive should include traceable OSM shops');
   const akmescit=map.roads.find(road=>road.id===136575558);
   const boulevard=map.roads.find(road=>road.id===262477871);
   const junctionIndex=boulevard.points.findIndex(p=>md.distance(p,akmescit.points[0])<.1);
@@ -334,6 +392,10 @@ const shortRoute=findStreetRoute(network,[10,2],[40,5]);
 assert(shortRoute&&shortRoute.meters===30&&Math.abs(shortRoute.access[0]-40)<.001,'Stops must snap to the road segment, not a distant road endpoint');
 const oneWay={...data,waters:[],rivers:[],buildings:[],roads:[road(1003,[[0,0],[100,0]],{oneway:'yes'})]};
 assert.equal(findStreetRoute(oneWay,[80,0],[20,0],true),null,'Driving must obey one-way streets');
+const roundabout={...oneWay,roads:oneWay.roads.map(road=>({...road,tags:{junction:'roundabout'}}))};
+assert.equal(findStreetRoute(roundabout,[80,0],[20,0],true),null,'Roundabouts imply one-way travel');
+const twoWayRoundabout={...roundabout,roads:roundabout.roads.map(road=>({...road,tags:{...road.tags,oneway:'no'}}))};
+assert.equal(findStreetRoute(twoWayRoundabout,[80,0],[20,0],true).meters,60,'Explicit two-way tags override the default');
 assert.equal(findStreetRoute(oneWay,[20,0],[80,0],true).meters,60);
 assert.equal(findStreetRoute(oneWay,[80,0],[20,0],false).meters,60,'Walking may use the other direction');
 const junction={...data,waters:[],rivers:[],buildings:[],roads:[road(1004,[[0,0],[100,0]],{oneway:'yes'}),road(1005,[[0,0],[0,100]])]};
@@ -400,7 +462,7 @@ assert.equal(translateText('120 m UZAKLIKTA'),'120 m AWAY');
 assert.equal(translateText('Grafik kalitesi: ORTA'),'Graphics quality: MEDIUM');
 
 // Drawn streets narrow only on the side where a wall intrudes.
-const {fitRoad}=load('RoadFit'),{SpatialGrid}=load('Spatial');
+const {fitRoad,streetFacade}=load('RoadFit'),{SpatialGrid}=load('Spatial');
 const wallAt={points:[[25,1.5],[35,1.5],[35,8],[25,8],[25,1.5]],bounds:[25,1.5,35,8]};
 const fitted=fitRoad([[0,0],[60,0]],6,new SpatialGrid([wallAt],b=>b.bounds));
 const narrowed=fitted.filter(v=>Math.min(v.left,v.right)<3);
@@ -408,6 +470,12 @@ assert(narrowed.some(v=>Math.min(v.left,v.right)===1.3)&&narrowed.every(v=>Math.
 assert(fitted[0].left===3&&fitted[0].right===3);
 for(let i=1;i<fitted.length;i++)for(const key of ['left','right'])assert(Math.abs(fitted[i][key]-fitted[i-1][key])<=.2*md.distance(fitted[i].p,fitted[i-1].p)+1e-9,'Widths must taper');
 assert.equal(fitRoad([[0,0],[40,0]],6,new SpatialGrid([],b=>b.bounds)).length,2,'Open roads must not gain vertices');
+const storefront=md.buildingOutline([[0,0],[14,0],[14,10],[0,10],[0,0]]);
+const street={a:[-8,15],b:[22,15],road:road(9001,[[-8,15],[22,15]])};
+const tunnel={a:[-8,-2],b:[22,-2],road:road(9002,[[-8,-2],[22,-2]],{tunnel:'yes'})};
+const frontage=streetFacade(storefront,new SpatialGrid([street,tunnel],()=>[-8,-2,22,15]));
+assert(frontage>0&&storefront[frontage-1][1]===10&&storefront[frontage][1]===10,
+  'A nearer tunnel must not turn the back wall into a storefront');
 
 async function testLoading(){
   global.document={baseURI:'https://game.example/'};

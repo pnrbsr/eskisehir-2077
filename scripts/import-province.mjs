@@ -44,6 +44,16 @@ function unpack(buf,delta=false){
 }
 const [south,west,north,east]=bbox;
 const within=({lat,lon})=>lat>=south&&lat<=north&&lon>=west&&lon<=east;
+function overlaps(geometry){
+  let minLat=Infinity,minLon=Infinity,maxLat=-Infinity,maxLon=-Infinity;
+  for(const {lat,lon} of geometry){
+    minLat=Math.min(minLat,lat);
+    minLon=Math.min(minLon,lon);
+    maxLat=Math.max(maxLat,lat);
+    maxLon=Math.max(maxLon,lon);
+  }
+  return minLat<=north&&maxLat>=south&&minLon<=east&&maxLon>=west;
+}
 const nodes=new Map(),ways=new Map(),elements=[];
 const data=readFileSync(new URL('../map-data/TR-26/eskisehir.osm.pbf',import.meta.url));
 const counts={node:0,way:0,relation:0};
@@ -83,13 +93,13 @@ for(let pos=0;pos<data.length;){
       const tags=Object.fromEntries(keys.map((key,i)=>[strings[key],strings[vals[i]]]));
       if(field===3){
         const geometry=unpack(f[8]?.[0],true).map(ref=>nodes.get(ref));
-        if(geometry.some(p=>!p)||!geometry.some(within))continue;
+        if(geometry.some(p=>!p))continue;
         ways.set(id,geometry);
-        if(keys.length)elements.push({type,id,tags,geometry});
+        if(keys.length&&overlaps(geometry))elements.push({type,id,tags,geometry});
       }else if(tags.type==='multipolygon'){
         const roles=unpack(f[8]?.[0]),types=unpack(f[10]?.[0]);
         const members=unpack(f[9]?.[0],true).map((ref,i)=>({role:strings[roles[i]],geometry:types[i]===1?ways.get(ref):undefined})).filter(m=>m.geometry);
-        if(members.length)elements.push({type,id,tags,members});
+        if(members.some(m=>overlaps(m.geometry)))elements.push({type,id,tags,members});
       }
     }
   }
@@ -130,7 +140,7 @@ for(const r of streets){
 }
 console.log('Odunpazarı evleri',houses);
 console.log(counts,map.buildings.length,map.roads.length,map.pois.length,map.waters.length);
-console.log(map.pois.filter(p=>/kare|kanlıkavak|yht|eskişehir gar/i.test(p.name)||(/cafe|restaurant/.test(p.type)&&Math.hypot(p.x+1800,p.z-650)<650)).map(p=>[p.name,p.x,p.z]));
+console.log('Mahalle ve semtler:',map.places.map(p=>p.name).join(', '));
 if(process.argv.includes('--write')){
   const target=new URL('../public/eskisehir-osm.json',import.meta.url);
   const text=JSON.stringify({format:'eskisehir-osm-v1',...map},(_,v)=>typeof v==='number'&&!Number.isInteger(v)?Math.round(v*100)/100:v);

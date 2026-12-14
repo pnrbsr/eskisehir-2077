@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {nearPath} from './MapData';
-import {venues,stairs,attached} from './LocalPlaces';
+import {terrainSampler} from './Terrain';
+import {venues,stairs,attached,isLocalKonak} from './LocalPlaces';
 import type {MapData} from './MapData';
 
 // Batch the solid parts of each landmark into one static mesh.
@@ -33,12 +34,13 @@ function batch(){
 }
 
 export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():void}[]){
+  const ground=terrainSampler(data);
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.66,metalness:.18});
   resources.push(mat);
   let parts=batch();
   const root=new T.Group();
   function place(parent:T.Object3D,x:number,y:number,z:number,angle=0){
-    const o=new T.Object3D();o.position.set(x,y,z);o.rotation.y=angle;parent.add(o);return o;
+    const o=new T.Object3D();o.position.set(x,y+(parent===root?ground(x,z):0),z);o.rotation.y=angle;parent.add(o);return o;
   }
   function box(o:T.Object3D,x:number,y:number,z:number,w:number,h:number,d:number,c:number){
     parts.add(new T.BoxGeometry(w,h,d),c,place(o,x,y,z));
@@ -151,7 +153,7 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
     box(o,w*.29,7,-d*.55,.64,2.15,.7,0x9a543d);
   }
   for(const b of data.buildings){
-    if(b.tags.localModel!=='konak'||b.id<-300000)continue;
+    if(!isLocalKonak(b))continue;
     const [a,q]=b.points;
     konak(place(root,(a[0]+q[0])/2,0,(a[1]+q[1])/2,Math.atan2(a[1]-q[1],q[0]-a[0])),8,7,-b.id);
     finish();

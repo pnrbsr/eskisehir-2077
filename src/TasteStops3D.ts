@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { buildingOutline, distance, length, nearPath, project, segmentDistance } from './MapData';
 import type { MapData, P } from './MapData';
 import { guideStops } from './TouristGuide';
+import {terrainSampler} from './Terrain';
 import type { GuideStop } from './TouristGuide';
+import { SUMER_78_ANCHOR, SUMER_78_BUILDING_ID } from './Sumer78Cafe';
 
 export interface PlacedGuideStop {
   stop: GuideStop;
@@ -329,6 +331,18 @@ export class TasteStops3D {
         this.placed.push({stop,x,z,frontX,frontZ,yaw:Math.atan2(frontX-x,frontZ-z)});
         continue;
       }
+      if(stop.id==='78-sumer'){
+        this.placed.push({
+          stop,
+          facadePoiId: SUMER_78_BUILDING_ID,
+          x: SUMER_78_ANCHOR.x,
+          z: SUMER_78_ANCHOR.z,
+          yaw: SUMER_78_ANCHOR.yaw,
+          frontX: SUMER_78_ANCHOR.frontX,
+          frontZ: SUMER_78_ANCHOR.frontZ,
+        });
+        continue;
+      }
 
       // Try to snap onto an actual matching OSM POI if present nearby
       const keyWord = stop.name.split(' ')[0].toLocaleLowerCase('tr');
@@ -401,7 +415,7 @@ export class TasteStops3D {
       }
 
       const group = new THREE.Group();
-      group.position.set(mountX, 0.06, mountZ);
+      group.position.set(mountX, 0.06+terrainSampler(data)(mountX,mountZ), mountZ);
       group.rotation.y = yaw;
 
       // 1. Warm Glowing Vitrine Facade (or Full Wooden Café Pavilion if freestanding in park)

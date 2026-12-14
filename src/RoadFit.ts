@@ -2,13 +2,37 @@
 // between buildings. Narrow the drawn road, side by side, where a wall is in the way.
 import {buildingOutline,distance,inside} from './MapData';
 import type {Building,P} from './MapData';
-import type {SpatialGrid} from './Spatial';
+import type {RoadSegment,SpatialGrid} from './Spatial';
 
 /** A centreline vertex with the half width to draw on each side. */
 export type RoadPoint={p:P;left:number;right:number;bend:boolean};
 
 // taper: how many metres a side may widen per metre of road.
 const step=2,margin=.5,narrowest=1.3,taper=.2;
+
+/** Select the wall whose outward face meets a nearby surface street. */
+export function streetFacade(outline:P[],roads:SpatialGrid<RoadSegment>){
+  let edge=0,best=Infinity;
+  for(let i=1;i<outline.length;i++){
+    const a=outline[i-1],b=outline[i],len=distance(a,b);
+    if(len<2.5)continue;
+    const nx=(b[1]-a[1])/len,nz=(a[0]-b[0])/len;
+    const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
+    for(const segment of roads.query(x,z,24)){
+      const {a,b,road}=segment;
+      if(road.bridge||(road.tags?.tunnel&&road.tags.tunnel!=='no'))continue;
+      const dx=b[0]-a[0],dz=b[1]-a[1],lengthSquared=dx*dx+dz*dz;
+      if(lengthSquared<.01)continue;
+      const along=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/lengthSquared));
+      const rx=a[0]+dx*along-x,rz=a[1]+dz*along-z;
+      const offset=Math.hypot(rx,rz);
+      if(offset>24||rx*nx+rz*nz<offset*.45||offset<.3)continue;
+      const score=offset+6*(1-Math.abs((dx*nz-dz*nx)/Math.sqrt(lengthSquared)));
+      if(score<best){best=score;edge=i;}
+    }
+  }
+  return edge;
+}
 
 /** Distance from `from` along the unit vector `dir` to the first of the walls, or Infinity. */
 function wallDistance(from:P,dir:P,walls:P[][]){

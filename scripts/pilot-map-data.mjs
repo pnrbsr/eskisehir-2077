@@ -136,15 +136,32 @@ export async function sampleElevation(request=fetch) {
 }
 
 async function main(){
-  const {values}=parseArgs({options:{buildings:{type:'string'},elevation:{type:'boolean'}}});
+  const {values}=parseArgs({options:{buildings:{type:'string'},terrain:{type:'string'},elevation:{type:'boolean'},bundle:{type:'boolean'}}});
   if(!values.buildings&&!values.elevation)throw Error('En az bir girdi seç: --buildings <geojson> veya --elevation');
+  if(values.bundle&&(!values.buildings||!values.terrain))throw Error('--bundle için bina ve arazi girdileri gerekli.');
   await mkdir(directory,{recursive:true});
   if(values.buildings){
     const base=validateMap(JSON.parse(await readFile(new URL('../public/eskisehir-osm.json',import.meta.url),'utf8')));
     const {map,counts}=enrichHeights(base,JSON.parse(await readFile(values.buildings,'utf8')));
     console.log(JSON.stringify(counts));
     if(!counts.applied&&!counts.floorsApplied&&!counts.addedFootprints)throw Error('Pilot haritaya güvenle eklenebilecek bina verisi bulunamadı.');
+    if(values.terrain){
+      const grid=JSON.parse(await readFile(values.terrain,'utf8'));
+      const [x,z]=project(grid.north,grid.west);
+      const [nextX,nextZ]=project(grid.north+grid.latitudeStep,grid.west+grid.longitudeStep);
+      map.terrain={...grid,x,z,stepX:nextX-x,stepZ:nextZ-z,baseline:790};
+      validateMap(map);
+    }
     await writeFile(join(directory,'eskisehir-pilot.json'),JSON.stringify({...map,format:'eskisehir-osm-v1'}));
+    if(values.bundle){
+      const baseBuildings=new Map(base.buildings.map(building=>[building.id,building]));
+      const buildings=map.buildings.filter(building=>building.tags.source==='Overture Maps'
+        || building.tags['source:height']!==baseBuildings.get(building.id)?.tags['source:height']
+        || building.tags['source:levels']!==baseBuildings.get(building.id)?.tags['source:levels']);
+      await writeFile(new URL('adalar-odunpazari-detail.json',import.meta.url),JSON.stringify({
+        baseDownloaded:base.downloaded,buildings,terrain:map.terrain
+      }));
+    }
   }
   if(values.elevation){
     const grid=await sampleElevation();

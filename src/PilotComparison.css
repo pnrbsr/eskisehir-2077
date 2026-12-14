@@ -23,3 +23,6 @@
 .pilot-controls input { flex: 1; min-width: 80px }
 .pilot-comparison button { color:#203843; background:#fff; border:1px solid #9baab0; border-radius:5px; padding:7px 10px; cursor:pointer }
 .pilot-comparison button[aria-pressed=true] { background:#f8ce99; border-color:#936035 }
+.terrain-toggle { display:inline-block;color:#213945;background:#f1f7fa;border:1px solid #9caeb7;padding:.5rem;text-decoration:none;font-size:.72rem }
+.terrain-viewpoints { position:fixed;z-index:120;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;max-width:95vw;width:max-content;flex-wrap:wrap }
+.terrain-viewpoints a { color:#213945;background:#f1f7fa;border:1px solid #9caeb7;padding:.4rem;text-decoration:none;font-size:.75rem }
