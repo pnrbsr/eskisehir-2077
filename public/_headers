@@ -1,0 +1,11 @@
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/map-pack/tiles/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/map-pack/manifest.json
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/eskisehir-osm.json
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400

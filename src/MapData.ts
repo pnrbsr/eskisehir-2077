@@ -305,8 +305,14 @@ progress('İndirilmiş Eskişehir haritası kontrol ediliyor…');
 const own=await cached(['imported']);if(signal.aborted)throw new DOMException('Aborted','AbortError');if(own)return own;
 try {
   const {loadMapPack}=await import('./MapPack.ts');
-  const data=validateMap(await loadMapPack(document.baseURI,signal));
-  await cache(data);
+  const raw=await loadMapPack(
+    document.baseURI,
+    signal,
+    key=>cached([key]),
+    (key,value)=>cache(validateMap(value),key),
+  );
+  const data=validateMap(raw);
+  void cache(data);
   return data;
 } catch (error) {
   if (signal.aborted) throw error;
