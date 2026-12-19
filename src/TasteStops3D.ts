@@ -5,6 +5,7 @@ import { guideStops } from './TouristGuide';
 import {terrainSampler} from './Terrain';
 import type { GuideStop } from './TouristGuide';
 import { SUMER_78_ANCHOR, SUMER_78_BUILDING_ID } from './Sumer78Cafe';
+import { KARE_KAHVE_ANCHOR, KARE_KAHVE_POI_ID } from './KareKahve';
 
 export interface PlacedGuideStop {
   stop: GuideStop;
@@ -343,6 +344,18 @@ export class TasteStops3D {
         });
         continue;
       }
+      if(stop.id==='kare-kahve'){
+        this.placed.push({
+          stop,
+          facadePoiId: KARE_KAHVE_POI_ID,
+          x: KARE_KAHVE_ANCHOR.x,
+          z: KARE_KAHVE_ANCHOR.z,
+          yaw: KARE_KAHVE_ANCHOR.yaw,
+          frontX: KARE_KAHVE_ANCHOR.frontX,
+          frontZ: KARE_KAHVE_ANCHOR.frontZ,
+        });
+        continue;
+      }
 
       // Try to snap onto an actual matching OSM POI if present nearby
       const keyWord = stop.name.split(' ')[0].toLocaleLowerCase('tr');
@@ -366,10 +379,6 @@ export class TasteStops3D {
         mountZ = castlePos[1] + 15.5;
         yaw = -0.35;
         freestanding = true;
-      } else if (stop.id === 'kare-kahve') {
-        // Freestanding specialty coffee pavilion on Erenkuş Sokak facing Kanlıkavak runners
-        freestanding = true;
-        yaw = 0.48;
       } else {
         // Find best street-facing building wall within 26 m
         let bestScore = Infinity;

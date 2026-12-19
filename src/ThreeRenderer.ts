@@ -36,6 +36,7 @@ import {
 import type { ProjectedLabel, SignMount, StreetSignMount } from './Signage';
 import { TasteStops3D } from './TasteStops3D';
 import { Sumer78Cafe, SUMER_78_BUILDING_ID } from './Sumer78Cafe';
+import { KareKahveCafe, KARE_KAHVE_POI_ID } from './KareKahve';
 import { OdunpazariWinterLights } from './OdunpazariWinterLights';
 import {chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility} from './RenderChunks';
 import type {StaticCell} from './RenderChunks';
@@ -489,6 +490,7 @@ export class ThreeRenderer {
   castlePos: P | null = null;
   tasteStops: TasteStops3D | null = null;
   sumer78: Sumer78Cafe | null = null;
+  kareKahve: KareKahveCafe | null = null;
   odunpazariLights: OdunpazariWinterLights | null = null;
   eveningFacadeMats: THREE.MeshStandardMaterial[] = [];
   eveningShopMat: THREE.MeshStandardMaterial | null = null;
@@ -1693,6 +1695,9 @@ export class ThreeRenderer {
     if (data.buildings.some(b => b.id === SUMER_78_BUILDING_ID)) {
       this.sumer78 = new Sumer78Cafe(this.scene, data, this.textures.contactShadow);
     }
+    if (data.pois.some(p => p.id === KARE_KAHVE_POI_ID)) {
+      this.kareKahve = new KareKahveCafe(this.scene, data, this.textures.contactShadow);
+    }
     if (data.buildings.some(b => b.id === 1061164222)) {
       this.odunpazariLights = new OdunpazariWinterLights(this.scene, data);
     }
@@ -2001,6 +2006,7 @@ export class ThreeRenderer {
     const cabinGeo = new THREE.BoxGeometry(1.15, 0.65, 2.4);
     this.disposables.push(hullGeo, cabinGeo);
 
+    const kanlikavak = project(39.7693, 30.4958);
     for (const river of data.rivers) {
       const total = length(river.points);
       if (total < 20) continue;
@@ -2008,29 +2014,33 @@ export class ThreeRenderer {
       for (let d = 6; d < total - 6; d += 14) {
         const p = sample(river.points, d);
         if (sharedSpatial(data).roads.query(p.x,p.z,2.5).some(s=>s.road.bridge && segmentDistance([p.x,p.z],s.a,s.b)<s.road.width/2+2.5)) continue;
-        const off = river.width / 2 + 0.42;
+        const inKanlikavak = Math.hypot(p.x - kanlikavak[0], p.z - kanlikavak[1]) < 950;
+        const off = river.width / 2 + (inKanlikavak ? 1.15 : 0.42);
         for (const side of [-1, 1]) {
           const lx = p.x + Math.cos(p.yaw) * off * side;
           const lz = p.z + Math.sin(p.yaw) * off * side;
           if(this.gondolaStops.some(station=>Math.hypot(lx-station.dock[0],lz-station.dock[1])<8))continue;
           if (this.blockedBuilding(lx, lz, 0.4, data.buildings)) continue;
+          const groundY = this.terrainHeight(lx, lz);
           // Vintage Porsuk globe lamp pole
-          dummy.position.set(lx, 1.85, lz);
+          dummy.position.set(lx, groundY + 1.85, lz);
           dummy.rotation.set(0, -p.yaw, 0);
           dummy.scale.set(0.09, 3.5, 0.09);
           dummy.updateMatrix();
           postMatrices.push(dummy.matrix.clone());
 
-          dummy.position.set(lx, 3.72, lz);
+          dummy.position.set(lx, groundY + 3.72, lz);
           dummy.scale.set(0.32, 0.32, 0.32);
           dummy.updateMatrix();
           globeMatrices.push(dummy.matrix.clone());
 
-          // Low railing bar between posts
-          dummy.position.set(lx, 0.92, lz);
-          dummy.scale.set(0.06, 0.06, 6.2);
-          dummy.updateMatrix();
-          railMatrices.push(dummy.matrix.clone());
+          // Low railing bar only in urban center (Kanlıkavak has open natural green/snowy banks)
+          if (!inKanlikavak) {
+            dummy.position.set(lx, groundY + 0.92, lz);
+            dummy.scale.set(0.06, 0.06, 6.2);
+            dummy.updateMatrix();
+            railMatrices.push(dummy.matrix.clone());
+          }
         }
 
         // Moored Porsuk Gondola / Esbot sightseeing boats
@@ -2072,6 +2082,181 @@ export class ThreeRenderer {
       globes.instanceMatrix.needsUpdate = true;
       this.scene.add(globes);
       this.disposables.push(sphereGeo);
+    }
+
+    this.buildKanlikavakParkFeatures(data);
+  }
+
+  private buildKanlikavakParkFeatures(data: MapData) {
+    // Authentic Kanlıkavak Parkı riverside landmarks: arched wooden pedestrian footbridges,
+    // riverside timber benches facing Porsuk Çayı, and snow-dusted wooden park gazebos (kamelya).
+    const kanlikavak = project(39.7693, 30.4958);
+    const river = data.rivers.find(r => r.points.some(pt => Math.hypot(pt[0] - kanlikavak[0], pt[1] - kanlikavak[1]) < 450));
+    if (!river) return;
+
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x7c5335, roughness: 0.84 });
+    const darkTimberMat = new THREE.MeshStandardMaterial({ color: 0x4a311f, roughness: 0.88 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x26343d, roughness: 0.45, metalness: 0.65 });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf0f6fb, roughness: 0.88 });
+    this.disposables.push(timberMat, darkTimberMat, steelMat, snowMat);
+
+    const total = length(river.points);
+    const bridgeTargetPositions: P[] = [
+      [-1732, 608],
+      [-1804, 764],
+    ];
+
+    // 1. Arched wooden-and-steel pedestrian footbridges spanning Porsuk Çayı in Kanlıkavak
+    for (const [tx, tz] of bridgeTargetPositions) {
+      let bestD = -1;
+      let bestDist = Infinity;
+      for (let d = 10; d < total - 10; d += 4) {
+        const s = sample(river.points, d);
+        const dist = Math.hypot(s.x - tx, s.z - tz);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestD = d;
+        }
+      }
+      if (bestD < 0 || bestDist > 60) continue;
+      const p = sample(river.points, bestD);
+      const span = river.width + 5.2;
+      const width = 3.2;
+      const archRise = 1.35;
+      const baseY = this.terrainHeight(p.x, p.z) + 0.15;
+
+      const bridge = new THREE.Group();
+      bridge.position.set(p.x, baseY, p.z);
+      // Local X crosses the river perpendicular to river tangent
+      bridge.rotation.y = -p.yaw;
+
+      const segs = 12;
+      const segLen = span / segs;
+      for (let i = 0; i < segs; i++) {
+        const u0 = (i / segs) - 0.5;
+        const u1 = ((i + 1) / segs) - 0.5;
+        const um = (u0 + u1) / 2;
+        const x = um * span;
+        const y0 = Math.cos(u0 * Math.PI) * archRise;
+        const y1 = Math.cos(u1 * Math.PI) * archRise;
+        const ym = (y0 + y1) / 2;
+        const slope = Math.atan2(y1 - y0, segLen);
+
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.08, 0.16, width), timberMat);
+        plank.position.set(x, ym, 0);
+        plank.rotation.z = slope;
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        bridge.add(plank);
+
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.1, 0.24, 0.18), steelMat);
+        for (const side of [-1, 1]) {
+          const b = beam.clone();
+          b.position.set(x, ym - 0.16, side * (width / 2 - 0.2));
+          b.rotation.z = slope;
+          bridge.add(b);
+
+          // Handrail top bar
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.08, 0.08, 0.1), darkTimberMat);
+          rail.position.set(x, ym + 1.02, side * (width / 2 - 0.08));
+          rail.rotation.z = slope;
+          bridge.add(rail);
+
+          // Mid cable/bar
+          const midRail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.08, 0.04, 0.04), steelMat);
+          midRail.position.set(x, ym + 0.54, side * (width / 2 - 0.08));
+          midRail.rotation.z = slope;
+          bridge.add(midRail);
+        }
+      }
+      // Vertical railing posts & bridge stone abutments
+      for (let i = 0; i <= segs; i += 2) {
+        const u = (i / segs) - 0.5;
+        const x = u * span;
+        const y = Math.cos(u * Math.PI) * archRise;
+        for (const side of [-1, 1]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.05, 0.11), steelMat);
+          post.position.set(x, y + 0.52, side * (width / 2 - 0.08));
+          post.castShadow = true;
+          bridge.add(post);
+        }
+      }
+      for (const end of [-1, 1]) {
+        const abutment = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, width + 0.4), darkTimberMat);
+        abutment.position.set(end * (span / 2 + 0.2), -0.35, 0);
+        bridge.add(abutment);
+      }
+      this.scene.add(bridge);
+    }
+
+    // 2. Wooden riverside benches & timber park gazebos (kamelyas) along Kanlıkavak banks
+    let gazeboCount = 0;
+    for (let d = 12; d < total - 12; d += 18) {
+      const p = sample(river.points, d);
+      if (Math.hypot(p.x - kanlikavak[0], p.z - kanlikavak[1]) > 700) continue;
+      for (const side of [-1, 1]) {
+        const bx = p.x + Math.cos(p.yaw) * (river.width / 2 + 3.4) * side;
+        const bz = p.z + Math.sin(p.yaw) * (river.width / 2 + 3.4) * side;
+        if (this.blockedBuilding(bx, bz, 1.4, data.buildings)) continue;
+        if (sharedSpatial(data).roads.query(bx, bz, 1.8).some(s => segmentDistance([bx, bz], s.a, s.b) < s.road.width / 2 + 1.0)) continue;
+
+        const by = this.terrainHeight(bx, bz);
+        const bench = new THREE.Group();
+        bench.position.set(bx, by, bz);
+        // Face toward Porsuk river
+        bench.rotation.y = Math.atan2(p.x - bx, p.z - bz);
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 0.46), timberMat);
+        seat.position.set(0, 0.46, 0);
+        seat.castShadow = true;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.42, 0.07), timberMat);
+        back.position.set(0, 0.78, -0.22);
+        back.rotation.x = -0.14;
+        back.castShadow = true;
+        bench.add(seat, back);
+        for (const lx of [-0.68, 0.68]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, 0.44), steelMat);
+          leg.position.set(lx, 0.23, 0);
+          bench.add(leg);
+        }
+        this.scene.add(bench);
+
+        // Place a Kanlıkavak timber gazebo (kamelya) further back on the snowy lawn every ~90m
+        if (d % 90 < 18 && side === 1 && gazeboCount < 8) {
+          const gx = p.x + Math.cos(p.yaw) * (river.width / 2 + 13.5) * side;
+          const gz = p.z + Math.sin(p.yaw) * (river.width / 2 + 13.5) * side;
+          if (!this.blockedBuilding(gx, gz, 3.2, data.buildings) &&
+              !sharedSpatial(data).roads.query(gx, gz, 3.0).some(s => segmentDistance([gx, gz], s.a, s.b) < s.road.width / 2 + 2.2)) {
+            const gy = this.terrainHeight(gx, gz);
+            const kamelya = new THREE.Group();
+            kamelya.position.set(gx, gy, gz);
+            kamelya.rotation.y = -p.yaw;
+            const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, 3.4), darkTimberMat);
+            deck.position.y = 0.08;
+            kamelya.add(deck);
+            for (const cx of [-1.45, 1.45]) {
+              for (const cz of [-1.45, 1.45]) {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.55, 0.14), darkTimberMat);
+                post.position.set(cx, 1.35, cz);
+                post.castShadow = true;
+                kamelya.add(post);
+              }
+            }
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(2.75, 1.25, 4), darkTimberMat);
+            roof.position.y = 3.22;
+            roof.rotation.y = Math.PI / 4;
+            roof.castShadow = true;
+            const roofSnow = new THREE.Mesh(new THREE.ConeGeometry(2.62, 0.85, 4), snowMat);
+            roofSnow.position.y = 3.44;
+            roofSnow.rotation.y = Math.PI / 4;
+            kamelya.add(roof, roofSnow);
+            const table = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.72, 0.9), timberMat);
+            table.position.y = 0.52;
+            kamelya.add(table);
+            this.scene.add(kamelya);
+            gazeboCount++;
+          }
+        }
+      }
     }
   }
 
@@ -2447,7 +2632,7 @@ export class ThreeRenderer {
       if (seen.has(cell)) return false;
       if (this.blockedBuilding(x, z, 1.25, data.buildings)) return false;
       if (this.inWater(x, z, 0.9, data)) return false;
-      if (sharedSpatial(data).roads.query(x,z,.7).some(s => !['pedestrian','footway','path','cycleway'].includes(s.road.type) && segmentDistance([x,z],s.a,s.b)<s.road.width/2+.7)) {
+      if (sharedSpatial(data).roads.query(x,z,1.2).some(s => segmentDistance([x,z],s.a,s.b)<Math.max(s.road.width/2, 1.4)+0.8)) {
         return false;
       }
       seen.add(cell);
@@ -2460,28 +2645,26 @@ export class ThreeRenderer {
       return true;
     };
 
-    // 1. ALL real OSM tree nodes & tree_row lines across the entire map (Kanlıkavak, Sazova, Merkez)
-    for (const [x, z] of data.trees || []) {
-      tryAdd(x, z, 3.2, false, 8000);
-    }
-
-    // 2. Dense Porsuk Riverbank poplar & pine corridor (iconic Kanlıkavak & Adalar riverside trees!)
+    // 1. Dense Porsuk Riverbank poplar & pine corridor FIRST (never starved by city tree cap!)
     for (const river of data.rivers) {
       const len = length(river.points);
-      for (let d = 4; d < len; d += 9.5) {
+      for (let d = 4; d < len; d += 7.5) {
         const p = sample(river.points, d);
-        for (const off of [river.width / 2 + 2.2, river.width / 2 + 6.8]) {
+        const inKanlikavak = Math.hypot(p.x - kanlikavak[0], p.z - kanlikavak[1]) < 1050;
+        const offsets = inKanlikavak
+          ? [river.width / 2 + 2.6, river.width / 2 + 8.0, river.width / 2 + 15.0]
+          : [river.width / 2 + 2.4];
+        for (const off of offsets) {
           for (const side of [-1, 1]) {
             const tx = p.x + Math.cos(p.yaw) * off * side;
             const tz = p.z + Math.sin(p.yaw) * off * side;
-            if (off > river.width / 2 + 4 && Math.hypot(tx - kanlikavak[0], tz - kanlikavak[1]) > 1100) continue;
-            tryAdd(tx, tz, 4.2, true, 2400);
+            tryAdd(tx, tz, 4.0, true, 12000);
           }
         }
       }
     }
 
-    // 3. Kanlıkavak & Sümer parks FIRST so Kanlıkavak is always lush with tall snow-laden poplars!
+    // 2. Kanlıkavak & Sümer parks NEXT so Kanlıkavak is always lush with tall snow-laden poplars!
     const allParks = (data.parks || []).slice();
     const kanlikavakParks = allParks.filter(park => {
       const p0 = park[0];
@@ -2518,12 +2701,17 @@ export class ThreeRenderer {
     };
 
     for (const park of kanlikavakParks) {
-      fillPoly(park, 8.2, 4.0, true, 320, 4400, 0.08);
+      fillPoly(park, 7.6, 3.8, true, 360, 12000, 0.08);
+    }
+
+    // 3. ALL real OSM tree nodes & tree_row lines across the entire map (Kanlıkavak, Sazova, Merkez)
+    for (const [x, z] of data.trees || []) {
+      tryAdd(x, z, 3.2, false, 12000);
     }
 
     // 4. Other city parks (Sazova, Adalar, neighborhood parks)
     for (const park of otherParks) {
-      fillPoly(park, 10.5, 4.5, false, 200, 6200, 0.24);
+      fillPoly(park, 10.5, 4.5, false, 200, 12000, 0.24);
     }
 
     // 5. Real OSM woods / forests / groves (capped per polygon so no single forest starves the city)
@@ -2531,7 +2719,7 @@ export class ThreeRenderer {
       .slice()
       .sort((a, b) => nearHub(a[0][0], a[0][1]) - nearHub(b[0][0], b[0][1]));
     for (const wood of sortedWoods) {
-      fillPoly(wood, 9.2, 4.2, false, 220, 7400, 0.05);
+      fillPoly(wood, 9.2, 4.2, false, 220, 12000, 0.05);
     }
 
     // 6. Boulevard & pedestrian promenade trees across all hubs
@@ -2544,7 +2732,7 @@ export class ThreeRenderer {
       const off = road.width / 2 + 1.9;
       for (let d = 12; d < len; d += 22) {
         const p = sample(road.points, d);
-        tryAdd(p.x + Math.cos(p.yaw) * off, p.z + Math.sin(p.yaw) * off, 5.0, false, 8000);
+        tryAdd(p.x + Math.cos(p.yaw) * off, p.z + Math.sin(p.yaw) * off, 5.0, false, 12000);
       }
     }
 
@@ -2596,47 +2784,55 @@ export class ThreeRenderer {
       this.disposables.push(trunkGeo, trunkMat, crownLowerGeo, crownUpperGeo, snowCapGeo, foliageMat, snowCrownMat);
     }
 
-    // Render Species B: Tall Eskişehir Poplars & Planes ("Kavak / Çınar") with pale bark & frosty snow crowns!
+    // Render Species B: Tall Slender Eskişehir Poplars ("Kanlıkavak Kavakları") with pale silver bark & columnar winter crowns!
     if (poplars.length) {
-      const pTrunkGeo = new THREE.CylinderGeometry(0.14, 0.28, 4.8, 7);
-      const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x70665c, roughness: 0.92 });
-      const pCrownGeo = new THREE.IcosahedronGeometry(1.75, 1);
-      const pSnowGeo = new THREE.IcosahedronGeometry(1.42, 1);
-      const pCrownMat = new THREE.MeshStandardMaterial({ color: 0x556452, roughness: 0.92 });
+      const pTrunkGeo = new THREE.CylinderGeometry(0.13, 0.28, 6.2, 7);
+      const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x8e867c, roughness: 0.9 });
+      const pCrownLowerGeo = new THREE.IcosahedronGeometry(1.45, 1);
+      const pCrownUpperGeo = new THREE.IcosahedronGeometry(1.18, 1);
+      const pSnowGeo = new THREE.IcosahedronGeometry(0.96, 1);
+      const pCrownMat = new THREE.MeshStandardMaterial({ color: 0x4f634c, roughness: 0.92 });
       const pSnowMat = new THREE.MeshStandardMaterial({ color: 0xeef5fb, roughness: 0.85 });
 
       const pTrunks = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, poplars.length);
-      const pCrowns = new THREE.InstancedMesh(pCrownGeo, pCrownMat, poplars.length);
+      const pLowerCrowns = new THREE.InstancedMesh(pCrownLowerGeo, pCrownMat, poplars.length);
+      const pUpperCrowns = new THREE.InstancedMesh(pCrownUpperGeo, pCrownMat, poplars.length);
       const pSnows = new THREE.InstancedMesh(pSnowGeo, pSnowMat, poplars.length);
 
       poplars.forEach(([x, z, scale], i) => {
         const rot = (i * 2.399) % (Math.PI * 2);
-        const tall = scale * 1.22;
+        const tall = scale * 1.38;
+        const baseY = this.terrainHeight(x, z);
         dummy.rotation.set(0, rot, 0);
 
-        dummy.position.set(x, this.terrainHeight(x,z)+2.4 * tall, z);
-        dummy.scale.set(scale, tall, scale);
+        dummy.position.set(x, baseY + 3.1 * tall, z);
+        dummy.scale.set(scale * 0.95, tall, scale * 0.95);
         dummy.updateMatrix();
         pTrunks.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, this.terrainHeight(x,z)+5.6 * tall, z);
-        dummy.scale.set(scale * 1.05, tall * 1.25, scale * 1.05);
+        dummy.position.set(x, baseY + 5.7 * tall, z);
+        dummy.scale.set(scale * 0.88, tall * 1.65, scale * 0.88);
         dummy.updateMatrix();
-        pCrowns.setMatrixAt(i, dummy.matrix);
+        pLowerCrowns.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, this.terrainHeight(x,z)+6.45 * tall, z);
-        dummy.scale.set(scale * 0.96, tall * 0.72, scale * 0.96);
+        dummy.position.set(x, baseY + 7.9 * tall, z);
+        dummy.scale.set(scale * 0.72, tall * 1.55, scale * 0.72);
+        dummy.updateMatrix();
+        pUpperCrowns.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(x, baseY + 9.2 * tall, z);
+        dummy.scale.set(scale * 0.66, tall * 0.82, scale * 0.66);
         dummy.updateMatrix();
         pSnows.setMatrixAt(i, dummy.matrix);
       });
 
-      for (const inst of [pTrunks, pCrowns, pSnows]) {
+      for (const inst of [pTrunks, pLowerCrowns, pUpperCrowns, pSnows]) {
         inst.instanceMatrix.needsUpdate = true;
         inst.castShadow = true;
         inst.receiveShadow = true;
         this.scene.add(inst);
       }
-      this.disposables.push(pTrunkGeo, pTrunkMat, pCrownGeo, pSnowGeo, pCrownMat, pSnowMat);
+      this.disposables.push(pTrunkGeo, pTrunkMat, pCrownLowerGeo, pCrownUpperGeo, pSnowGeo, pCrownMat, pSnowMat);
     }
   }
 
@@ -3466,6 +3662,7 @@ export class ThreeRenderer {
     if(this.reelsCapture||clockMs-this.tasteStopUpdateAt>120){
       this.tasteStops?.update(state.clock,state.playerX,state.playerZ);
       this.sumer78?.update(state.clock,state.playerX,state.playerZ,evening);
+      this.kareKahve?.update(state.clock,evening);
       this.odunpazariLights?.update(state.clock,state.playerX,state.playerZ,evening);
       this.tasteStopUpdateAt=clockMs;
     }
@@ -3678,6 +3875,7 @@ export class ThreeRenderer {
     this.googleCredits?.remove(); this.googleCredits = null;
     this.tasteStops?.dispose();
     this.sumer78?.dispose();
+    this.kareKahve?.dispose();
     this.odunpazariLights?.dispose();
     for (const group of [...this.activeShopSigns.values(), ...this.activeStreetSigns.values()]) this.disposeSign(group);
     this.activeShopSigns.clear();
