@@ -37,6 +37,7 @@ import type { ProjectedLabel, SignMount, StreetSignMount } from './Signage';
 import { TasteStops3D } from './TasteStops3D';
 import { Sumer78Cafe, SUMER_78_BUILDING_ID } from './Sumer78Cafe';
 import { KareKahveCafe, KARE_KAHVE_POI_ID } from './KareKahve';
+import { buildTofasExterior, TofasCockpit } from './TofasCar';
 import { OdunpazariWinterLights } from './OdunpazariWinterLights';
 import {chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility} from './RenderChunks';
 import type {StaticCell} from './RenderChunks';
@@ -103,6 +104,8 @@ export interface RenderFrameState {
   dt: number;
   quality: number;
   evening?: boolean;
+  cockpit?: boolean;
+  speed?: number;
   fastMoving?: boolean;
   cars: RenderCar[];
   tram: RenderTramCar[];
@@ -491,6 +494,7 @@ export class ThreeRenderer {
   tasteStops: TasteStops3D | null = null;
   sumer78: Sumer78Cafe | null = null;
   kareKahve: KareKahveCafe | null = null;
+  tofasCockpit: TofasCockpit;
   odunpazariLights: OdunpazariWinterLights | null = null;
   eveningFacadeMats: THREE.MeshStandardMaterial[] = [];
   eveningShopMat: THREE.MeshStandardMaterial | null = null;
@@ -682,6 +686,7 @@ export class ThreeRenderer {
     if(this.gondolaStops.length)this.buildGondolaModels();
 
     this.cat = this.buildCat();
+    this.tofasCockpit = new TofasCockpit(scene);
     this.cat.visible = false;
     scene.add(this.cat);
 
@@ -3033,6 +3038,17 @@ export class ThreeRenderer {
     const existing = this.carPool.get(car.id);
     if (existing) return existing;
 
+    if (car.player) {
+      const tofas = buildTofasExterior();
+      this.disposables.push(...tofas.disposables);
+      const shadow = this.createContactShadow(2.7, 5.1);
+      tofas.root.add(shadow);
+      this.scene.add(tofas.root);
+      const inst: CarInstance = { root: tofas.root, wheels: tofas.wheels, shadow, brake: tofas.brake };
+      this.carPool.set(car.id, inst);
+      return inst;
+    }
+
     const data = this.getCarMeshData(car.color, car.player);
     const root = new THREE.Group();
     const wheels: THREE.Mesh[] = [];
@@ -3681,17 +3697,25 @@ export class ThreeRenderer {
 
     // Update cars
     const activeCarIds = new Set<string>();
+    let playerCar: RenderCar | undefined;
+    let playerCarPitch = 0;
     for (const car of state.cars) {
       activeCarIds.add(car.id);
       const inst = this.getOrCreateCar(car);
       inst.root.visible = car.visible !== false;
       inst.root.position.set(car.x, car.y, car.z);
       inst.root.rotation.y = -car.yaw;
+      let pitch = 0;
       if(this.mapData.terrain){
         const dx=Math.sin(car.yaw)*1.3,dz=-Math.cos(car.yaw)*1.3;
         const ahead=this.terrainHeight(car.x+dx,car.z+dz),behind=this.terrainHeight(car.x-dx,car.z-dz);
         inst.root.rotation.order='YXZ';
-        inst.root.rotation.x=Math.atan2(ahead-behind,2.6);
+        pitch=Math.atan2(ahead-behind,2.6);
+        inst.root.rotation.x=pitch;
+      }
+      if (car.player) {
+        playerCar = car;
+        playerCarPitch = pitch;
       }
       if(inst.brake)inst.brake.color.setScalar(car.braking?1:.34);
       if(inst.lod)inst.lod.levels[1].distance=[65,110,170][state.quality]||110;
@@ -3699,6 +3723,22 @@ export class ThreeRenderer {
         w.rotation.x = car.spin;
         if(car.player && w.position.z<0)w.rotation.y+=(-(car.steering||0)*.34-w.rotation.y)*(1-Math.exp(-12*state.dt));
       }
+    }
+    if (playerCar) {
+      this.tofasCockpit.update(
+        Boolean(state.cockpit),
+        playerCar.x,
+        playerCar.y,
+        playerCar.z,
+        playerCar.yaw,
+        playerCarPitch,
+        playerCar.steering || 0,
+        state.speed || 0,
+        state.dt,
+        evening,
+      );
+    } else {
+      this.tofasCockpit.root.visible = false;
     }
     for (const [id, inst] of this.carPool) {
       if (!activeCarIds.has(id)) inst.root.visible = false;
@@ -3876,6 +3916,7 @@ export class ThreeRenderer {
     this.tasteStops?.dispose();
     this.sumer78?.dispose();
     this.kareKahve?.dispose();
+    this.tofasCockpit.dispose();
     this.odunpazariLights?.dispose();
     for (const group of [...this.activeShopSigns.values(), ...this.activeStreetSigns.values()]) this.disposeSign(group);
     this.activeShopSigns.clear();
