@@ -1,6 +1,8 @@
 import {venues,attached,footprint,venueFootprintId,esparkChimney,centralLandmarksById} from './LocalPlaces.ts';
 import {validElevationGrid} from './Terrain.ts';
+import {centralLandmarks} from './LocalPlaces.ts';
 import type {ElevationGrid} from './Terrain.ts';
+const {ada,stadyum}=centralLandmarks;
 export type P=[number,number];
 export type Tags=Record<string,string>;
 export type Path={id:number;points:P[];name:string;type:string;width:number;bridge:boolean;tags:Tags};
@@ -30,6 +32,8 @@ export const landmarks=[
   {id:'ulus',name:'Ulus Anıtı',lat:39.7806108,lon:30.5113662},
   {id:'ali-ismail',name:'Ali İsmail Korkmaz Anıtı',lat:39.7818821,lon:30.509453},
   {id:'espark',name:'Espark AVM',lat:39.7821019,lon:30.5108597},
+  {id:'kentpark-ada',name:'Kentpark · a.d.a',...geographic(...ada.approach)},
+  {id:'stadyum',name:'Sazova · Eskişehirspor Stadyumu',...geographic(...stadyum.approach)},
 ] as const;
 export function project(lat:number,lon:number):P{return [(lon-origin.lon)*111320*Math.cos(origin.lat*Math.PI/180),(origin.lat-lat)*111320]}
 export function geographic(x:number,z:number){return {lat:origin.lat-z/111320,lon:origin.lon+x/(111320*Math.cos(origin.lat*Math.PI/180))}}
@@ -242,6 +246,12 @@ const pois=data.pois.filter(p=>!hasPapagan||p.id!==11944304870).map(p=>p.tags?.w
   ? {...p,name:'TCDD Eskişehir Garı · YHT İstasyonu',x:-955.48,z:-345.26}
   : p.id===207891035 && p.type==='mall' ? {...p,x:-708,z:-662}
   : centralLandmarksById.has(p.id) ? {...p,name:centralLandmarksById.get(p.id)!.name} : p);
+if(buildings.some(building=>building.id===ada.id)){
+  const [x,z]=ada.position;
+  const poi={id:ada.id,name:ada.name,x,z,type:'attraction',tags:{tourism:'attraction',name:ada.name}};
+  const index=pois.findIndex(place=>place.id===ada.id);
+  if(index===-1)pois.push(poi);else pois[index]={...pois[index],...poi};
+}
 const [ux,uz]=project(39.7806108,30.5113662);
 const [ax,az]=project(39.7818821,30.509453);
 if(buildings.some(b=>b.id===207891035)){

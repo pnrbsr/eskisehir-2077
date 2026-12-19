@@ -396,7 +396,8 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
         }
       }
     }
-    label(entrance.wall,'TAŞBAŞI ÇARŞISI',10,1.16,4.72,.33,'#513d32','#fbebcb');
+    // Mount the sign in front of the projecting window sills.
+    label(entrance.wall,'TAŞBAŞI ÇARŞISI',10,1.16,4.72,.58,'#513d32','#fbebcb');
     finish();
   }
 
@@ -451,6 +452,292 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
       parts.add(new T.ConeGeometry(1.02,7.7,18),lead,place(tower,0,37.15,0));
       parts.add(new T.ConeGeometry(.1,.83,8),0xbb9b50,place(tower,0,41.34,0));
     }
+    finish();
+  }
+
+  if(data.buildings.some(building=>building.id===centralLandmarks.ada.id)){
+    // Match the former restaurant's footprint and the municipality's November 2026 exterior photos.
+    // Local +z faces Kentpark and the entrance terrace.
+    const ada=place(root,2543,0,452,Math.PI);
+    const terracotta=0xbb4835,trim=0x323d48,roof=0xe6e8e7;
+    const glass=[0x3d5758,0x526c69,0x416868,0x69827d];
+
+    function volume(outline:P[],height:number){
+      const shape=new T.Shape(outline.map(([x,z])=>new T.Vector2(x,-z)));
+      const body=new T.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false});
+      body.rotateX(-Math.PI/2);
+      parts.add(body,terracotta,ada);
+      const cap=new T.ShapeGeometry(shape);cap.rotateX(-Math.PI/2);
+      parts.add(cap,roof,place(ada,0,height+.025,0));
+      for(const [index,a] of outline.entries()){
+        const b=outline[(index+1)%outline.length];
+        const edge=place(ada,(a[0]+b[0])/2,height,(a[1]+b[1])/2,Math.atan2(a[1]-b[1],b[0]-a[0]));
+        box(edge,0,.045,0,Math.hypot(b[0]-a[0],b[1]-a[1])+.16,.18,.16,trim);
+      }
+    }
+
+    function windows(a:P,b:P,count:number,height=2.9){
+      const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+      const wall=place(ada,(a[0]+b[0])/2,0,(a[1]+b[1])/2,Math.atan2(-dz,dx));
+      const width=length/count;
+      for(let i=0;i<count;i++){
+        const x=(i+.5)*width-length/2;
+        box(wall,x,height/2+.15,.032,width-.1,height,.08,glass[i%glass.length]);
+        box(wall,x,.56,.078,width-.1,.8,.04,0x88a39d);
+        box(wall,x,1.53,.079,width-.1,.075,.042,0xc9d3cb);
+        box(wall,x-width/2,height/2+.15,.096,.10,height,.10,0x514d42);
+      }
+      box(wall,0,height+.16,.082,length,.12,.13,trim);
+      box(wall,0,.125,.08,length,.13,.12,trim);
+    }
+
+    volume([[-19,-7],[28,-7],[28,6],[11,6],[9,9],[5,11.5],[0,12.6],[-5,11.5],[-10,8.3],[-19,8.3]],6.2);
+    volume([[-26,-4],[-14,-4],[-14,12],[-26,12]],3.65);
+    volume([[25,-5],[42,-5],[42,11],[25,11]],3.65);
+    volume([[-10,-14],[11,-14],[11,-4],[-10,-4]],4.05);
+
+    const bow:P[]=[[-10,8.3],[-5,11.5],[0,12.6],[5,11.5],[9,9]];
+    for(let i=1;i<bow.length;i++)windows(bow[i-1],bow[i],3);
+    windows([-25.8,12],[-14.2,12],6);
+    windows([25.2,11],[41.8,11],8);
+    windows([42,10.8],[42,-4.8],7);
+    windows([-26,-3.8],[-26,11.8],7);
+    windows([27.8,-7],[-9.8,-7],15);
+    windows([10.8,-14],[-9.8,-14],9);
+    windows([12,6],[24,6],6);
+    windows([-18,8.3],[-11,8.3],4);
+
+    const sign=place(ada,-3,0,12.08,Math.atan2(-1.1,5));
+    label(sign,'a·d·a',8,1.65,4.8,.14,null,'#142f92');
+    for(const x of [-14,3,16]){
+      box(ada,x,6.46,-3.6,2.5,.44,1.5,0xa8b0ae);
+      box(ada,x+.6,6.82,-3.85,.30,.30,.55,0xdfe5e3);
+    }
+
+    const pavers=document.createElement('canvas');pavers.width=pavers.height=128;
+    const paving=pavers.getContext('2d')!;
+    paving.fillStyle='#c9c6ba';paving.fillRect(0,0,128,128);
+    for(let row=0;row<8;row++){
+      for(let col=0;col<8;col++){
+        paving.fillStyle=(row+col)%2?'#b27a62':'#ddd8cd';
+        paving.fillRect(col*16,row*16,15,15);
+      }
+    }
+    const pavingMap=new T.CanvasTexture(pavers);
+    pavingMap.colorSpace=T.SRGBColorSpace;
+    pavingMap.wrapS=pavingMap.wrapT=T.RepeatWrapping;
+    pavingMap.repeat.set(26,4);
+    const pavingMaterial=new T.MeshStandardMaterial({map:pavingMap,roughness:.97});
+    const pavingGeo=new T.PlaneGeometry(70,10);pavingGeo.rotateX(-Math.PI/2);
+    const terrace=new T.Mesh(pavingGeo,pavingMaterial);
+    ada.updateWorldMatrix(true,false);
+    terrace.position.set(7,.085,13.5);terrace.applyMatrix4(ada.matrixWorld);
+    terrace.receiveShadow=true;scene.add(terrace);
+    resources.push(pavingMap,pavingMaterial,pavingGeo);
+    finish();
+  }
+
+  if(data.buildings.some(building=>building.id===centralLandmarks.stadyum.id)){
+    const [cx,cz]=centralLandmarks.stadyum.position;
+    const stadium=place(root,cx,0,cz);
+    const rx=90,rz=109,seg=48;
+    const esRed=0xc81d25,esBlack=0x191b20,esCharcoal=0x2c3038;
+    const cladding=0xe7ebf0,claddingAlt=0xd5dce4,glass=0x1e384b,roofTop=0xedf1f6;
+
+    // 1. Outer elliptical bowl, red-black Es-Es facade ribbons & structural ribs
+    for(let i=0;i<seg;i++){
+      const a0=(i/seg)*Math.PI*2,a1=((i+1)/seg)*Math.PI*2,am=(a0+a1)/2;
+      const x0=Math.cos(a0)*rx,z0=Math.sin(a0)*rz;
+      const x1=Math.cos(a1)*rx,z1=Math.sin(a1)*rz;
+      const xm=(x0+x1)/2,zm=(z0+z1)/2;
+      const len=Math.hypot(x1-x0,z1-z0)+.35;
+      const yaw=Math.atan2(-(z1-z0),x1-x0);
+      const panel=place(stadium,xm,0,zm,yaw);
+
+      // Base concourse plinth & glass ring
+      box(panel,0,2.2,0,len,4.4,2.8,esCharcoal);
+      box(panel,0,2.4,1.35,len-.8,2.6,.22,glass);
+      box(panel,0,4.55,1.3,len,.45,.6,esBlack);
+
+      // Main sculptural architectural shell (4.8m .. 22.8m)
+      const isEastFront=Math.cos(am)>.72;
+      const bandColor=i%2===0?cladding:claddingAlt;
+      box(panel,0,13.6,0,len,17.8,2.4,bandColor);
+
+      // Iconic Eskişehirspor Red & Black wrapping ribbons
+      box(panel,0,8.2,1.26,len,2.1,.34,esRed);
+      box(panel,0,10.3,1.26,len,1.3,.34,esBlack);
+      box(panel,0,18.2,1.26,len,2.4,.36,isEastFront?esRed:(i%3===0?esBlack:esRed));
+      box(panel,0,20.4,1.26,len,1.1,.34,esBlack);
+
+      // Exterior curved steel ribs
+      box(panel,-len/2,12.8,1.55,.68,23.2,1.15,0xf2f5f8);
+      box(panel,-len/2,23.6,.2,.72,1.6,4.2,0xdce2e9);
+    }
+
+    // 2. Cantilevered stadium roof ring (open center over the pitch)
+    const roofOuter:T.Vector2[]=[],roofInner:T.Vector2[]=[];
+    for(let i=0;i<seg;i++){
+      const a=(i/seg)*Math.PI*2;
+      roofOuter.push(new T.Vector2(Math.cos(a)*(rx+3.2),Math.sin(a)*(rz+3.2)));
+      roofInner.push(new T.Vector2(Math.cos(a)*49,Math.sin(a)*66));
+    }
+    const roofShape=new T.Shape(roofOuter);
+    roofShape.holes.push(new T.Path(roofInner.reverse()));
+    const roofGeo=new T.ExtrudeGeometry(roofShape,{depth:2.2,bevelEnabled:false});
+    roofGeo.rotateX(Math.PI/2);
+    parts.add(roofGeo,roofTop,place(stadium,0,25.2,0));
+
+    // Red-black outer roof fascia rim & inner tension ring
+    for(let i=0;i<seg;i++){
+      const a0=(i/seg)*Math.PI*2,a1=((i+1)/seg)*Math.PI*2;
+      const ox0=Math.cos(a0)*(rx+3.3),oz0=Math.sin(a0)*(rz+3.3);
+      const ox1=Math.cos(a1)*(rx+3.3),oz1=Math.sin(a1)*(rz+3.3);
+      const olen=Math.hypot(ox1-ox0,oz1-oz0)+.3;
+      const rim=place(stadium,(ox0+ox1)/2,24.2,(oz0+oz1)/2,Math.atan2(-(oz1-oz0),ox1-ox0));
+      box(rim,0,.6,0,olen,1.25,.5,esRed);
+      box(rim,0,-.55,0,olen,.9,.5,esBlack);
+
+      const ix0=Math.cos(a0)*49.2,iz0=Math.sin(a0)*66.2;
+      const ix1=Math.cos(a1)*49.2,iz1=Math.sin(a1)*66.2;
+      const ilen=Math.hypot(ix1-ix0,iz1-iz0)+.25;
+      const irim=place(stadium,(ix0+ix1)/2,23.2,(iz0+iz1)/2,Math.atan2(-(iz1-iz0),ix1-ix0));
+      box(irim,0,0,0,ilen,1.1,.8,esCharcoal);
+    }
+
+    // 3. Banked Red & Black Interior Tribünler (6 stepped oval tiers)
+    const tiers=[
+      [46,62,1.6,3.2,esRed],
+      [52,68,4.2,3.4,esBlack],
+      [59,75,7.0,3.6,esRed],
+      [66,82,10.2,3.8,esBlack],
+      [73,89,13.6,4.0,esRed],
+      [80,96,17.2,4.2,esBlack],
+    ] as const;
+    for(const [trx,trz,ty,th,tc] of tiers){
+      for(let i=0;i<seg;i++){
+        const a0=(i/seg)*Math.PI*2,a1=((i+1)/seg)*Math.PI*2;
+        const x0=Math.cos(a0)*trx,z0=Math.sin(a0)*trz;
+        const x1=Math.cos(a1)*trx,z1=Math.sin(a1)*trz;
+        const len=Math.hypot(x1-x0,z1-z0)+.4;
+        const stand=place(stadium,(x0+x1)/2,ty,(z0+z1)/2,Math.atan2(-(z1-z0),x1-x0));
+        const stripe=(i%4===0)?(tc===esRed?esBlack:esRed):tc;
+        box(stand,0,0,0,len,th,6.8,stripe);
+        if(i%6===0)box(stand,0,th/2+.08,0,1.2,.25,6.9,0xd5dce3);
+      }
+    }
+
+    // 4. East Monumental Entrance Canopy & Es-Es Flagpoles (facing Sazova / city)
+    const eastGate=place(stadium,rx+1.8,0,0,Math.PI/2);
+    box(eastGate,0,5.0,4.5,38,10.0,9.5,esBlack);
+    box(eastGate,0,10.3,5.2,42,1.2,11.2,esRed);
+    box(eastGate,0,3.8,9.3,30,7.2,.4,glass);
+    for(const px of [-16,-9,-3,3,9,16])box(eastGate,px,5.0,9.5,.9,10.0,.9,0xe9edf2);
+    // Monumental Entrance Signboards facing East (+Z in eastGate local space), cleanly stacked with breathing room
+    label(eastGate,'ESKİŞEHİRSPOR',29,4.8,19.4,2.4,'#b8141c','#ffffff');
+    label(eastGate,'PROF. DR. FETHİ HEPER STADYUMU',34,3.1,12.6,10.2,'#15171c','#f5f7fa');
+
+    // Red-Black Es-Es Flagpoles flanking the East Plaza (wide open sightline in center)
+    for(const fz of [-32,-24,-16,16,24,32]){
+      const pole=place(stadium,rx+24,0,fz);
+      parts.add(new T.CylinderGeometry(.14,.22,12.5,10),0xdce2e8,place(pole,0,6.25,0));
+      box(pole,0,.4,0,1.2,.8,1.2,esCharcoal);
+      // Red & Black Es-Es striped vertical banner
+      box(pole,1.4,9.8,0,2.5,2.2,.08,esRed);
+      box(pole,1.4,7.6,0,2.5,2.2,.08,esBlack);
+      box(pole,1.4,5.4,0,2.5,2.2,.08,esRed);
+    }
+
+    // 5. Football Goals (North & South ends of the 105m pitch)
+    for(const dir of [-1,1]){
+      const goal=place(stadium,0,0,dir*52.5);
+      box(goal,-3.66,1.22,0,.18,2.44,.18,0xffffff);
+      box(goal,3.66,1.22,0,.18,2.44,.18,0xffffff);
+      box(goal,0,2.44,0,7.5,.18,.18,0xffffff);
+      box(goal,0,1.22,dir*1.4,7.32,2.44,2.6,0xdce4ec);
+    }
+
+    // Interior LED Scoreboards (North & South roof rim, celebrating Lider Es-Es)
+    const northBoard=place(stadium,0,20.2,-63.5,0);
+    box(northBoard,0,0,-.4,26,5.8,.8,esBlack);
+    label(northBoard,'ESKİŞEHİRSPOR · LİDER',24.5,4.6,0,.12,'#b8141c','#ffffff');
+    const southBoard=place(stadium,0,20.2,63.5,Math.PI);
+    box(southBoard,0,0,-.4,26,5.8,.8,esBlack);
+    label(southBoard,'ES-ES · 37 PUAN · LİDER',24.5,4.6,0,.12,'#15171c','#ff3b44');
+
+    // 6. Lush Striped Green Football Pitch (105m x 68m + runoff)
+    stadium.updateWorldMatrix(true,false);
+    const pitchCanvas=document.createElement('canvas');
+    pitchCanvas.width=1024;pitchCanvas.height=1024;
+    const pctx=pitchCanvas.getContext('2d')!;
+    // Runoff border
+    pctx.fillStyle='#1f5a2c';pctx.fillRect(0,0,1024,1024);
+    // Mowed turf stripes
+    const px0=100,py0=76,pw=824,ph=872;
+    for(let s=0;s<14;s++){
+      pctx.fillStyle=s%2===0?'#2e8540':'#267336';
+      pctx.fillRect(px0,py0+s*(ph/14),pw,ph/14+1);
+    }
+    // Crisp white football pitch markings
+    pctx.strokeStyle='#f5f9f6';pctx.lineWidth=7;
+    pctx.strokeRect(px0,py0,pw,ph);
+    // Halfway line & center circle
+    pctx.beginPath();
+    pctx.moveTo(px0,512);pctx.lineTo(px0+pw,512);
+    pctx.stroke();
+    pctx.beginPath();pctx.arc(512,512,88,0,Math.PI*2);pctx.stroke();
+    pctx.fillStyle='#f5f9f6';pctx.beginPath();pctx.arc(512,512,8,0,Math.PI*2);pctx.fill();
+    // Penalty boxes & 6-yard boxes (North & South)
+    pctx.strokeRect(512-220,py0,440,146);
+    pctx.strokeRect(512-104,py0,208,52);
+    pctx.strokeRect(512-220,py0+ph-146,440,146);
+    pctx.strokeRect(512-104,py0+ph-52,208,52);
+    const pitchTex=new T.CanvasTexture(pitchCanvas);
+    pitchTex.colorSpace=T.SRGBColorSpace;
+    const pitchMat=new T.MeshStandardMaterial({map:pitchTex,roughness:.92});
+    const pitchGeo=new T.PlaneGeometry(86,124);pitchGeo.rotateX(-Math.PI/2);
+    const pitchMesh=new T.Mesh(pitchGeo,pitchMat);
+    pitchMesh.position.set(0,.32,0);pitchMesh.applyMatrix4(stadium.matrixWorld);
+    pitchMesh.receiveShadow=true;scene.add(pitchMesh);
+    resources.push(pitchTex,pitchMat,pitchGeo);
+
+    // 7. East Entrance Plaza Paving (clean red-and-charcoal apron out to approach)
+    const plazaCanvas=document.createElement('canvas');
+    plazaCanvas.width=256;plazaCanvas.height=256;
+    const plctx=plazaCanvas.getContext('2d')!;
+    plctx.fillStyle='#343840';plctx.fillRect(0,0,256,256);
+    for(let r=0;r<8;r++){
+      for(let c=0;c<8;c++){
+        plctx.fillStyle=(r+c)%2?'#444954':'#2f333b';
+        plctx.fillRect(c*32,r*32,30,30);
+      }
+    }
+    plctx.fillStyle='#b8141c';plctx.fillRect(0,114,256,28);
+    const plazaTex=new T.CanvasTexture(plazaCanvas);
+    plazaTex.colorSpace=T.SRGBColorSpace;
+    plazaTex.wrapS=plazaTex.wrapT=T.RepeatWrapping;
+    plazaTex.repeat.set(4,6);
+    const plazaMat=new T.MeshStandardMaterial({map:plazaTex,roughness:.94});
+    const plazaGeo=new T.PlaneGeometry(46,72);plazaGeo.rotateX(-Math.PI/2);
+    const plazaMesh=new T.Mesh(plazaGeo,plazaMat);
+    plazaMesh.position.set(rx+21,.12,0);plazaMesh.applyMatrix4(stadium.matrixWorld);
+    plazaMesh.receiveShadow=true;scene.add(plazaMesh);
+    resources.push(plazaTex,plazaMat,plazaGeo);
+
+    // 8. Glowing Stadium Floodlight Pods along the inner roof ring
+    const floodMat=new T.MeshBasicMaterial({color:0xfff8e6});
+    const floodGeo=new T.BoxGeometry(5.5,1.2,1.2);
+    resources.push(floodMat,floodGeo);
+    for(let i=0;i<16;i++){
+      const a=(i/16)*Math.PI*2;
+      const fx=Math.cos(a)*50.5,fz=Math.sin(a)*67.5;
+      const pod=new T.Mesh(floodGeo,floodMat);
+      pod.position.set(fx,22.5,fz);
+      pod.rotation.y=-a+Math.PI/2;
+      pod.applyMatrix4(stadium.matrixWorld);
+      scene.add(pod);
+    }
+
     finish();
   }
 

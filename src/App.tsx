@@ -9,6 +9,7 @@ import Guide from './Guide';
 import MapCanvas,{CityOverview} from './MapCanvas';
 import {PilotComparison} from './PilotComparison';
 import {terrainViewpoints} from './Terrain';
+import {ODUNPAZARI_SLED_ROUTE} from './OdunpazariWinterLights';
 import {ActivitiesPanel,ActivitiesHUD} from './ActivitiesUI';
 import {guideStops} from './TouristGuide';
 import {translateDom,type Language} from './Language';
@@ -63,7 +64,12 @@ if(terrainView){
 const w=window as unknown as Record<string,unknown>;
 w.__eskisehirDirector={
   isReady:()=>true,
-  getState:()=>({x:city.x,z:city.z,yaw:city.yaw,pitch:city.pitch,speed:city.speed,driving:city.driving,onTram:city.onTram,third:city.third,tramAtStop:city.tramAtStop?.name||null,tramStops:(city.tramStops||[]).map(st=>({name:st.name,distance:st.distance,x:st.x,z:st.z})),tasteStops:(city.three?.tasteStops?.placed||[]).map(p=>({id:p.stop.id,name:p.stop.name,x:p.x,z:p.z,frontX:p.frontX,frontZ:p.frontZ}))}),
+  getState:()=>({x:city.x,z:city.z,yaw:city.yaw,pitch:city.pitch,speed:city.speed,driving:city.driving,onTram:city.onTram,sledding:city.sledding,third:city.third,clock:city.clock,tramAtStop:city.tramAtStop?.name||null,tramStops:(city.tramStops||[]).map(st=>({name:st.name,distance:st.distance,x:st.x,z:st.z})),tasteStops:(city.three?.tasteStops?.placed||[]).map(p=>({id:p.stop.id,name:p.stop.name,x:p.x,z:p.z,frontX:p.frontX,frontZ:p.frontZ}))}),
+  setManualStep:(on:boolean)=>{city.setManualStep(on);},
+  stepFrame:(dt=1/60)=>new Promise<void>(resolve=>{city.stepSimulation(dt);requestAnimationFrame(()=>resolve());}),
+  setSledding:(on:boolean)=>{city.cancelActivities(false);city.driving=false;city.onTram=false;city.gondolaTime=undefined;city.activeGondola=undefined;city.sledding=on;if(on){city.third=true;city.jump=0;city.jumpV=0;city.actorYaw=city.yaw;}else{city.speed=0;}},
+  placeWorld:(px:number,pz:number,lookX?:number,lookZ?:number)=>{city.cancelActivities(false);city.driving=false;city.onTram=false;city.gondolaTime=undefined;city.activeGondola=undefined;city.tramStopRequested=false;city.third=true;city.x=px;city.z=pz;city.speed=0;if(lookX!==undefined&&lookZ!==undefined){const yaw=Math.atan2(lookX-px,-(lookZ-pz));city.yaw=yaw;city.actorYaw=yaw;}city.restreamActors();return true;},
+  lookAtWorld:(lx:number,lz:number)=>{const yaw=Math.atan2(lx-city.x,-(lz-city.z));city.yaw=yaw;city.actorYaw=yaw;},
   teleport:(lat:number,lon:number,label='')=>city.teleportTo(lat,lon,label),
   placeAt:(lat:number,lon:number,lookLat?:number,lookLon?:number)=>{const [px,pz]=project(lat,lon);city.cancelActivities(false);city.driving=false;city.onTram=false;city.gondolaTime=undefined;city.activeGondola=undefined;city.tramStopRequested=false;city.third=true;city.x=px;city.z=pz;city.speed=0;if(lookLat!==undefined&&lookLon!==undefined){const [lx,lz]=project(lookLat,lookLon);const yaw=Math.atan2(lx-px,-(lz-pz));city.yaw=yaw;city.actorYaw=yaw;}city.restreamActors();return true;},
   goToGuide:(id:string)=>{const stop=guideStops.find(g=>g.id===id);return stop?city.goToGuideStop(stop):false;},
@@ -73,13 +79,92 @@ w.__eskisehirDirector={
   lookAtGuide:(id:string)=>{const p=city.three?.tasteStops?.placed.find(item=>item.stop.id===id);if(!p)return false;const yaw=Math.atan2(p.x-city.x,-(p.z-city.z));city.yaw=yaw;city.actorYaw=yaw;return true;},
   setCamera:(opts:{yaw?:number;pitch?:number;third?:boolean})=>{if(opts.yaw!==undefined){city.yaw=opts.yaw;city.actorYaw=opts.yaw;}if(opts.pitch!==undefined)city.pitch=opts.pitch;if(opts.third!==undefined)city.third=opts.third;},
   turnBy:(deltaYaw:number)=>{city.yaw+=deltaYaw;city.actorYaw=city.yaw;},
-  glideCamera:(deltaYaw:number,targetPitch:number|null,durationMs:number)=>new Promise<void>(resolve=>{const startYaw=city.yaw,startPitch=city.pitch,endPitch=targetPitch===null||targetPitch===undefined?startPitch:targetPitch,t0=performance.now(),dur=Math.max(100,durationMs);const step=(now:number)=>{const t=Math.min(1,(now-t0)/dur),ease=t<0.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;city.yaw=startYaw+deltaYaw*ease;city.actorYaw=city.yaw;city.pitch=startPitch+(endPitch-startPitch)*ease;if(t<1&&!city.disposed)requestAnimationFrame(step);else resolve();};requestAnimationFrame(step);}),
+  glideCamera:(deltaYaw:number,targetPitch:number|null,durationMs:number)=>new Promise<void>(resolve=>{const startYaw=city.yaw,startPitch=city.pitch,endPitch=targetPitch===null||targetPitch===undefined?startPitch:targetPitch,durSec=Math.max(0.1,durationMs/1000);let elapsed=0;const hook=(dt:number)=>{if(city.disposed){city.stepHooks.delete(hook);resolve();return;}elapsed=Math.min(durSec,elapsed+dt);const t=elapsed/durSec,ease=t<0.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;city.yaw=startYaw+deltaYaw*ease;if(!city.sledding)city.actorYaw=city.yaw;city.pitch=startPitch+(endPitch-startPitch)*ease;if(t>=1){city.stepHooks.delete(hook);resolve();}};city.stepHooks.add(hook);}),
   setKeys:(keys:string[])=>{city.keys.clear();for(const k of keys)city.keys.add(k.toLowerCase());},
   boardTram:(stopIndex?:number)=>{const stops=city.tramStops||[];if(stopIndex!==undefined&&stops[stopIndex]){const st=stops[stopIndex];city.tramDistance=Math.max(0,st.distance-11.2);city.tramStopTimer=0;city.tramAtStop=null;}return city.boardTram();},
   useTramLineNear:(lat:number,lon:number)=>city.selectTramLineNear(lat,lon),
   boardTramApproachingStop:(stopName:string,leadMeters=32)=>{const needle=stopName.toLocaleLowerCase('tr');const st=(city.tramStops||[]).find(s=>s.name.toLocaleLowerCase('tr').includes(needle))||city.tramStops[0];if(!st)return false;const total=length(city.tramLine);const maxBase=Math.max(0,total-22.4);const targetBase=Math.max(0,Math.min(maxBase,st.distance-11.2));const startBase=Math.max(0,targetBase-leadMeters);city.tramDirection=targetBase>=startBase?1:-1;city.tramDistance=startBase;city.tramStopTimer=0;city.tramAtStop=null;city.lastTramStopDist=-999;city.boardTram();city.tramStopRequested=true;const bodies=city.tramBodiesAt();const mid=bodies[2]||bodies[0];if(mid){city.x=mid.x;city.z=mid.z;const heading=mid.yaw+(city.tramDirection<0?Math.PI:0);city.yaw=heading;city.actorYaw=heading;}city.restreamActors();return st.name;},
   leaveTram:()=>city.leaveTram(),
-  hyperlapseToGuide:(guideId:string,durationMs=7200,opts?:{endDist?:number;pitch?:number;third?:boolean})=>new Promise<boolean>(resolve=>{const placed=city.three?.tasteStops?.placed.find(p=>p.stop.id===guideId);if(!placed){resolve(false);return;}const route=findStreetRoute(city.mapData,[city.x,city.z],[placed.frontX,placed.frontZ],false);if(!route||route.points.length<2){resolve(false);return;}const pts=route.points;const totalLen=length(pts);const endD=Math.max(10,totalLen-(opts?.endDist??2));city.cancelActivities(false);city.driving=false;city.onTram=false;city.third=opts?.third??true;city.speed=0;city.autoWalking=true;if(opts?.pitch!==undefined)city.pitch=opts.pitch;const startYaw=Math.atan2(sample(pts,10).x-pts[0][0],-(sample(pts,10).z-pts[0][1]));city.yaw=startYaw;city.actorYaw=startYaw;const durSec=Math.max(1.0,durationMs/1000);let elapsed=0,prev=performance.now();const step=(now:number)=>{if(city.disposed){city.autoWalking=false;resolve(false);return;}const dt=Math.min(0.04,Math.max(0.008,(now-prev)/1000));prev=now;elapsed=Math.min(durSec,elapsed+dt);const u=elapsed/durSec;const ease=u<0.5?2*u*u:1-Math.pow(-2*u+2,2)/2;const dist=ease*endD;const cur=sample(pts,dist);const ahead=sample(pts,Math.min(totalLen,dist+16));city.x=cur.x;city.z=cur.z;city.speed=0;const lookTarget=u>0.90?[placed.x,placed.z]:[ahead.x,ahead.z];const lookYaw=Math.atan2(lookTarget[0]-cur.x,-(lookTarget[1]-cur.z));const diff=Math.atan2(Math.sin(lookYaw-city.yaw),Math.cos(lookYaw-city.yaw));city.yaw+=diff*(u>0.90?0.18:0.24);city.actorYaw=city.yaw;if(u<1){requestAnimationFrame(step);}else{city.autoWalking=false;city.speed=0;const finalYaw=Math.atan2(placed.x-city.x,-(placed.z-city.z));city.yaw=finalYaw;city.actorYaw=finalYaw;city.pitch=0.04;resolve(true);}};requestAnimationFrame(step);}),
+  hyperlapseToGuide:(guideId:string,durationMs=7200,opts?:{endDist?:number;pitch?:number;third?:boolean})=>new Promise<boolean>(resolve=>{const placed=city.three?.tasteStops?.placed.find(p=>p.stop.id===guideId);if(!placed){resolve(false);return;}const route=findStreetRoute(city.mapData,[city.x,city.z],[placed.frontX,placed.frontZ],false);if(!route||route.points.length<2){resolve(false);return;}const pts=route.points;const totalLen=length(pts);const endD=Math.max(10,totalLen-(opts?.endDist??2));city.cancelActivities(false);city.driving=false;city.onTram=false;city.sledding=false;city.third=opts?.third??true;city.speed=0;city.autoWalking=true;if(opts?.pitch!==undefined)city.pitch=opts.pitch;const startYaw=Math.atan2(sample(pts,10).x-pts[0][0],-(sample(pts,10).z-pts[0][1]));city.yaw=startYaw;city.actorYaw=startYaw;const durSec=Math.max(1.0,durationMs/1000);let elapsed=0;const hook=(dt:number)=>{if(city.disposed){city.autoWalking=false;city.stepHooks.delete(hook);resolve(false);return;}elapsed=Math.min(durSec,elapsed+dt);const u=elapsed/durSec;const ease=u<0.5?2*u*u:1-Math.pow(-2*u+2,2)/2;const dist=ease*endD;const cur=sample(pts,dist);const ahead=sample(pts,Math.min(totalLen,dist+16));city.x=cur.x;city.z=cur.z;city.speed=0;const lookTarget=u>0.90?[placed.x,placed.z]:[ahead.x,ahead.z];const lookYaw=Math.atan2(lookTarget[0]-cur.x,-(lookTarget[1]-cur.z));const diff=Math.atan2(Math.sin(lookYaw-city.yaw),Math.cos(lookYaw-city.yaw));city.yaw+=diff*Math.min(1,dt*14);city.actorYaw=city.yaw;if(u>=1){city.stepHooks.delete(hook);city.autoWalking=false;city.speed=0;const finalYaw=Math.atan2(placed.x-city.x,-(placed.z-city.z));city.yaw=finalYaw;city.actorYaw=finalYaw;city.pitch=0.04;resolve(true);}};city.stepHooks.add(hook);}),
+  sledOdunpazariRoute:(durationMs=10500,opts?:{pitch?:number;startFrac?:number;endFrac?:number;lookTarget?:[number,number]})=>new Promise<boolean>(resolve=>{
+    const points=ODUNPAZARI_SLED_ROUTE;
+    const total=length(points);
+    const startFraction=Math.max(0,Math.min(.9,opts?.startFrac??0));
+    const endFraction=Math.max(startFraction+.05,Math.min(1,opts?.endFrac??1));
+    const startDistance=total*startFraction;
+    const span=total*(endFraction-startFraction);
+    const start=sample(points,startDistance);
+    const next=sample(points,startDistance+8);
+    const pitch=opts?.pitch??.025;
+    city.cancelActivities(false);
+    city.driving=false;
+    city.onTram=false;
+    city.gondolaTime=undefined;
+    city.activeGondola=undefined;
+    city.sledding=true;
+    city.directingSled=true;
+    city.third=true;
+    city.autoWalking=false;
+    city.x=start.x;
+    city.z=start.z;
+    city.speed=0;
+    city.jump=city.jumpV=0;
+    city.yaw=city.actorYaw=Math.atan2(next.x-start.x,start.z-next.z);
+    city.pitch=pitch;
+    city.restreamActors();
+    const duration=Math.max(1,durationMs/1000);
+    let elapsed=0;
+    const hook=(dt:number)=>{
+      if(city.disposed||!city.sledding){
+        city.directingSled=false;
+        city.stepHooks.delete(hook);
+        resolve(false);
+        return;
+      }
+      elapsed=Math.min(duration,elapsed+dt);
+      const done=duration-elapsed<1e-8;
+      const progress=done?1:elapsed/duration;
+      // Ramp in and out of a steady descent with continuous speed at both joins.
+      const ramp=.15;
+      const travel=progress<ramp?progress**2/(2*ramp):
+        progress>1-ramp?1-ramp-(1-progress)**2/(2*ramp):progress-ramp/2;
+      const distance=startDistance+span*travel/(1-ramp);
+      const position=sample(points,distance);
+      const behind=sample(points,Math.max(0,distance-2));
+      const ahead=sample(points,Math.min(total,distance+9));
+      const heading=Math.atan2(ahead.x-behind.x,behind.z-ahead.z);
+      const carveEnvelope=Math.sin(progress*Math.PI);
+      const carve=Math.sin(progress*Math.PI*3.2)*.52*carveEnvelope;
+      const x=position.x+Math.cos(heading)*carve;
+      const z=position.z+Math.sin(heading)*carve;
+      const blocked=city.staticCollides(x,z,.55);
+      const nextX=blocked?position.x:x,nextZ=blocked?position.z:z;
+      const dx=nextX-city.x,dz=nextZ-city.z;
+      const moved=Math.hypot(dx,dz);
+      city.x=nextX;
+      city.z=nextZ;
+      city.speed=done?0:Math.min(13.5,moved/Math.max(.004,dt));
+      const actorHeading=moved>.002?Math.atan2(dx,-dz):heading;
+      const actorTurn=Math.atan2(Math.sin(actorHeading-city.actorYaw),Math.cos(actorHeading-city.actorYaw));
+      city.actorYaw+=actorTurn*Math.min(1,dt*10);
+      let cameraHeading=heading+Math.sin(progress*Math.PI*1.6)*.07*carveEnvelope;
+      if(opts?.lookTarget&&progress>.88){
+        const [lookX,lookZ]=opts.lookTarget;
+        const endHeading=Math.atan2(lookX-nextX,nextZ-lookZ);
+        const turn=Math.atan2(Math.sin(endHeading-cameraHeading),Math.cos(endHeading-cameraHeading));
+        cameraHeading+=turn*((progress-.88)/.12);
+      }
+      const cameraTurn=Math.atan2(Math.sin(cameraHeading-city.yaw),Math.cos(cameraHeading-city.yaw));
+      city.yaw+=cameraTurn*Math.min(1,dt*5.5);
+      city.pitch=pitch+carveEnvelope*.02;
+      if(done){
+        city.stepHooks.delete(hook);
+        city.directingSled=false;
+        resolve(true);
+      }
+    };
+    city.stepHooks.add(hook);
+  }),
   enterCar:()=>{city.driving=true;city.onTram=false;city.third=true;city.x=city.car.x;city.z=city.car.z;city.yaw=city.car.yaw;city.speed=0;return true;},
   leaveCar:()=>city.leaveCar(),
   setLabels:(on:boolean)=>{city.showLabels=on;},

@@ -366,6 +366,10 @@ export class TasteStops3D {
         mountZ = castlePos[1] + 15.5;
         yaw = -0.35;
         freestanding = true;
+      } else if (stop.id === 'kare-kahve') {
+        // Freestanding specialty coffee pavilion on Erenkuş Sokak facing Kanlıkavak runners
+        freestanding = true;
+        yaw = 0.48;
       } else {
         // Find best street-facing building wall within 26 m
         let bestScore = Infinity;

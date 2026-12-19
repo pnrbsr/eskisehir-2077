@@ -1,6 +1,6 @@
 import {centralLandmarks,esparkChimney} from './LocalPlaces';
 
-const {ecan,tasbasi,resadiye}=centralLandmarks;
+const {ecan,tasbasi,resadiye,ada,stadyum}=centralLandmarks;
 
 // Projected map coordinates. The approach point is chosen independently of
 // the landmark centre so a visit never requires walking inside a building.
@@ -17,6 +17,8 @@ export const sights = [
   [ecan.id,'ecan',ecan.name,'Doktorlar Caddesi',...ecan.position,'Buluşma noktası','Eski Kanatlı’nın taş cephesi ve ECAN tabelası, Doktorlar Caddesi’nden yürürken görülebilir.'],
   [tasbasi.id,'tasbasi',tasbasi.name,'Arifiye',...tasbasi.position,'Çarşı ve kuyumcular','Banka Caddesi tarafından vitrinlerin sıralandığı Taşbaşı girişine yaklaş.'],
   [resadiye.id,'resadiye',resadiye.name,'Arifiye',...resadiye.position,'Şehir silueti','Reşadiye Caddesi’nden caminin ana kubbesini ve iki şerefeli minarelerini görebilirsin.'],
+  [ada.id,'kentpark-ada',ada.name,'Kentpark',...ada.position,'İklim ve ortak üretim','Kentpark’ın yaya köprüsünden geçip Porsuk kıyısındaki kiremit renkli yapının önüne ulaş.'],
+  [stadyum.id,'stadyum',stadyum.name,'Sazova',...stadyum.position,'Kırmızı Şimşekler','Eskişehirspor’un Sazova’daki 33 bin kişilik evi. Kırmızı-siyah cephesi, tribünleri ve yeşil sahasıyla şehrin futbol kalbi.'],
   [265280153,'devrim','TÜRASAŞ Devrim Arabaları Müzesi','Hoşnudiye',-1435.89,187.16,'Sanayi tarihi','Demiryolu atölyelerinin bulunduğu bölgede Devrim otomobilinin hikâyesini keşfet.'],
   [273507558,'arkeoloji','ETİ Arkeoloji Müzesi','Odunpazarı',-504.22,1156.64,'Arkeoloji','Eskişehir çevresindeki kazılardan gelen eserlerin sergilendiği müze.'],
   [4899624123,'balmumu','Yılmaz Büyükerşen Balmumu Heykeller Müzesi','Odunpazarı',258.63,1224.88,'Balmumu heykeller','Yanındaki Çağdaş Cam Sanatları Müzesi ile birlikte gezebilirsin.'],
@@ -33,6 +35,8 @@ export const approaches:Record<typeof sights[number][1],readonly [number,number]
   japon:[-3925,829.2],minyatur:[-3742.2,1248.8],gondol:[-113.7,-88.7],haller:[-499.5,-595.3],
   'espark-baca':esparkChimney.approach,
   ecan:ecan.approach,tasbasi:tasbasi.approach,resadiye:resadiye.approach,
+  'kentpark-ada':ada.approach,
+  stadyum:stadyum.approach,
   devrim:[-1438.2,177.6],arkeoloji:[-503.7,1219],balmumu:[259.2,1212.7],cam:[217.2,1218.5],
   omm:[272.6,1268.3],kurtulus:[379.6,1285.8],evler:[417,1240.3],atlihan:[404.5,1355.9],
   kursunlu:[552.3,1480.1],luletasi:[494.3,1474.6],

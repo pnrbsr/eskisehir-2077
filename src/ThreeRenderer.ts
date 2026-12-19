@@ -36,6 +36,7 @@ import {
 import type { ProjectedLabel, SignMount, StreetSignMount } from './Signage';
 import { TasteStops3D } from './TasteStops3D';
 import { Sumer78Cafe, SUMER_78_BUILDING_ID } from './Sumer78Cafe';
+import { OdunpazariWinterLights } from './OdunpazariWinterLights';
 import {chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility} from './RenderChunks';
 import type {StaticCell} from './RenderChunks';
 import {sharedSpatial,SpatialGrid} from './Spatial';
@@ -488,6 +489,7 @@ export class ThreeRenderer {
   castlePos: P | null = null;
   tasteStops: TasteStops3D | null = null;
   sumer78: Sumer78Cafe | null = null;
+  odunpazariLights: OdunpazariWinterLights | null = null;
   eveningFacadeMats: THREE.MeshStandardMaterial[] = [];
   eveningShopMat: THREE.MeshStandardMaterial | null = null;
   jet: THREE.Group;
@@ -503,6 +505,11 @@ export class ThreeRenderer {
   tramCars: { group: THREE.Group; frontLight: THREE.MeshStandardMaterial; backLight: THREE.MeshStandardMaterial }[] = [];
   woman: WomanInstance;
   sled: THREE.Group;
+  sledTracks: THREE.InstancedMesh;
+  sledTrackCursor = 0;
+  sledTrackCount = 0;
+  lastSledTrackPos: P = [1e9, 1e9];
+  sledSpray: THREE.Mesh[] = [];
   gondolaStops:GondolaStation[]=[];
   gondolaModels=new Map<number,{boat:THREE.Group;pier:THREE.Group}>();
   cat: THREE.Group;
@@ -668,6 +675,8 @@ export class ThreeRenderer {
     scene.add(this.woman.root);
     this.sled = this.buildSled();
     scene.add(this.sled);
+    this.sledTracks = this.buildSledTracks();
+    scene.add(this.sledTracks);
     if(this.gondolaStops.length)this.buildGondolaModels();
 
     this.cat = this.buildCat();
@@ -1683,6 +1692,9 @@ export class ThreeRenderer {
     this.tasteStops = new TasteStops3D(this.scene, data, castlePos, this.textures.contactShadow);
     if (data.buildings.some(b => b.id === SUMER_78_BUILDING_ID)) {
       this.sumer78 = new Sumer78Cafe(this.scene, data, this.textures.contactShadow);
+    }
+    if (data.buildings.some(b => b.id === 1061164222)) {
+      this.odunpazariLights = new OdunpazariWinterLights(this.scene, data);
     }
 
     // 8. Winter Trees (real OSM trees + riverside & boulevard & park trees)
@@ -3024,8 +3036,34 @@ export class ThreeRenderer {
     }
     for(let i=0;i<5;i++)part(i%2?timber:seat,0,.34,.49-i*.21,.79,.085,.18);
     part(timber,0,.31,-.56,.84,.085,.12);
+    const sprayGeo = new THREE.SphereGeometry(0.09, 6, 5);
+    const sprayMat = new THREE.MeshBasicMaterial({ color: 0xf6fbff, transparent: true, opacity: 0.62, depthWrite: false });
+    this.disposables.push(sprayGeo, sprayMat);
+    for (let i = 0; i < 6; i++) {
+      const puff = new THREE.Mesh(sprayGeo, sprayMat);
+      puff.visible = false;
+      root.add(puff);
+      this.sledSpray.push(puff);
+    }
     root.visible=false;
     return root;
+  }
+
+  private buildSledTracks(): THREE.InstancedMesh {
+    const geo = new THREE.BoxGeometry(0.11, 0.022, 0.56);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xb7cadc,
+      roughness: 0.92,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    this.disposables.push(geo, mat);
+    const inst = new THREE.InstancedMesh(geo, mat, 220);
+    inst.count = 0;
+    inst.frustumCulled = false;
+    inst.receiveShadow = true;
+    return inst;
   }
 
   private buildWoman(): WomanInstance {
@@ -3347,7 +3385,7 @@ export class ThreeRenderer {
     if(this.reelsCapture){this.resolutionScale=1.0;}
     else if(now-this.autoAt>650){if(this.frameMs>23)this.resolutionScale=Math.max(.56,this.resolutionScale-.075);else if(this.frameMs<17.5)this.resolutionScale=Math.min(.92,this.resolutionScale+.012);this.autoAt=now;}
     const mobile=this.mobileQuery.matches;
-    const qualityDpr=this.reelsCapture?1.5:mobile?[.68,.82,.98][state.quality]||.82:[.72,.84,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.84;
+    const qualityDpr=this.reelsCapture?2.0:mobile?[.68,.82,.98][state.quality]||.82:[.72,.84,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.84;
     const dpr = qualityDpr*this.resolutionScale;
     const w = Math.max(1, canvas.clientWidth || 1280);
     const h = Math.max(1, canvas.clientHeight || 720);
@@ -3375,12 +3413,13 @@ export class ThreeRenderer {
       this.camera.far=1800;this.camera.updateProjectionMatrix();
       this.cullX=Infinity;
     }
+    const clockMs = this.reelsCapture ? state.clock * 1000 : now;
     const baseCull=mobile?[275,340,420][state.quality]||340:[235,350,560][state.quality]||350;
-    const cullRadius=state.evening?Math.min(baseCull,320):baseCull;
+    const cullRadius=state.evening?Math.min(baseCull,340):baseCull;
     const moved=Math.hypot(state.playerX-this.cullX,state.playerZ-this.cullZ);
-    if(cullRadius!==this.cullRadius||moved>12||(moved>0&&now-this.cullAt>160)){
+    if(cullRadius!==this.cullRadius||moved>12||(moved>0&&clockMs-this.cullAt>160)){
       updateCellVisibility(this.staticCells,state.playerX,state.playerZ,cullRadius,this.scene);
-      this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=now;this.cullRadius=cullRadius;
+      this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=clockMs;this.cullRadius=cullRadius;
     }
 
     // Camera
@@ -3424,7 +3463,12 @@ export class ThreeRenderer {
       if(moved>10)this.updateNearbySignage(state.playerX, state.playerZ);
       this.streamSigns();
     }
-    if(this.tasteStops&&now-this.tasteStopUpdateAt>120){this.tasteStops.update(state.clock,state.playerX,state.playerZ);this.sumer78?.update(state.clock,state.playerX,state.playerZ,evening);this.tasteStopUpdateAt=now;}
+    if(this.reelsCapture||clockMs-this.tasteStopUpdateAt>120){
+      this.tasteStops?.update(state.clock,state.playerX,state.playerZ);
+      this.sumer78?.update(state.clock,state.playerX,state.playerZ,evening);
+      this.odunpazariLights?.update(state.clock,state.playerX,state.playerZ,evening);
+      this.tasteStopUpdateAt=clockMs;
+    }
 
     // Texel-snapped directional sun shadow frustum following the player
     if(this.sun.castShadow){
@@ -3480,11 +3524,64 @@ export class ThreeRenderer {
       }
     }
 
-    // Update player woman avatar
+    // Update player woman avatar & downhill sled pitch / snow runner tracks
+    let sledPitch = 0;
     this.sled.visible = !!state.sledding && state.showWoman;
     if (this.sled.visible){
+      const sdx = Math.sin(state.actorYaw) * 0.75;
+      const sdz = -Math.cos(state.actorYaw) * 0.75;
+      if (this.mapData.terrain) {
+        const aheadY = this.terrainHeight(state.playerX + sdx, state.playerZ + sdz);
+        const behindY = this.terrainHeight(state.playerX - sdx, state.playerZ - sdz);
+        sledPitch = Math.atan2(aheadY - behindY, 1.5);
+      }
       this.sled.position.set(state.playerX,state.playerY,state.playerZ);
-      this.sled.rotation.y=-state.actorYaw;
+      this.sled.rotation.order = 'YXZ';
+      this.sled.rotation.y = -state.actorYaw;
+      this.sled.rotation.x = sledPitch;
+
+      const movedTrack = Math.hypot(state.playerX - this.lastSledTrackPos[0], state.playerZ - this.lastSledTrackPos[1]);
+      if (movedTrack > 0.42 && movedTrack < 18) {
+        this.lastSledTrackPos = [state.playerX, state.playerZ];
+        const dummy = new THREE.Object3D();
+        dummy.rotation.order = 'YXZ';
+        dummy.rotation.y = -state.actorYaw;
+        dummy.rotation.x = sledPitch;
+        const rx = Math.cos(state.actorYaw) * 0.34;
+        const rz = Math.sin(state.actorYaw) * 0.34;
+        for (const side of [-1, 1]) {
+          const tx = state.playerX + rx * side;
+          const tz = state.playerZ + rz * side;
+          const ty = this.terrainHeight(tx, tz) + 0.026;
+          dummy.position.set(tx, ty, tz);
+          dummy.updateMatrix();
+          const idx = this.sledTrackCursor % 220;
+          this.sledTracks.setMatrixAt(idx, dummy.matrix);
+          this.sledTrackCursor++;
+          this.sledTrackCount = Math.min(220, this.sledTrackCount + 1);
+        }
+        this.sledTracks.count = this.sledTrackCount;
+        this.sledTracks.instanceMatrix.needsUpdate = true;
+      } else if (movedTrack >= 18) {
+        this.lastSledTrackPos = [state.playerX, state.playerZ];
+      }
+
+      for (let i = 0; i < this.sledSpray.length; i++) {
+        const puff = this.sledSpray[i];
+        puff.visible = state.playerMoving;
+        if (state.playerMoving) {
+          const side = i % 2 === 0 ? -0.34 : 0.34;
+          const cycle = ((state.clock * 3.4 + i * 0.31) % 1 + 1) % 1;
+          puff.position.set(
+            side + Math.sin(state.clock * 8 + i) * 0.05,
+            0.08 + cycle * 0.42,
+            0.65 + cycle * 0.85,
+          );
+          puff.scale.setScalar(0.55 + cycle * 1.15);
+        }
+      }
+    } else {
+      for (const puff of this.sledSpray) puff.visible = false;
     }
     let passengerHeight=0;
     for(const station of this.gondolaStops){
@@ -3502,7 +3599,9 @@ export class ThreeRenderer {
     if (state.showWoman) {
       const seated=state.sledding||state.onGondola;
       this.woman.root.position.set(state.playerX,state.onGondola?passengerHeight-.13:state.playerY-(state.sledding?.34:0),state.playerZ);
+      this.woman.root.rotation.order = 'YXZ';
       this.woman.root.rotation.y = -state.actorYaw;
+      this.woman.root.rotation.x = state.sledding ? sledPitch * 0.85 : 0;
       const swing = state.playerMoving ? Math.sin(state.clock * 7.5) * 0.45 : 0;
       this.woman.leftLeg.rotation.x = seated?1.44:swing;
       this.woman.rightLeg.rotation.x = seated?1.44:-swing;
@@ -3579,6 +3678,7 @@ export class ThreeRenderer {
     this.googleCredits?.remove(); this.googleCredits = null;
     this.tasteStops?.dispose();
     this.sumer78?.dispose();
+    this.odunpazariLights?.dispose();
     for (const group of [...this.activeShopSigns.values(), ...this.activeStreetSigns.values()]) this.disposeSign(group);
     this.activeShopSigns.clear();
     this.activeStreetSigns.clear();

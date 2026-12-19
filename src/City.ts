@@ -115,7 +115,7 @@ export class City{
     }
     this.notice('150 m içinde boş yol bulunamadı. Caddeye yaklaş.');
   }
-canvas:HTMLCanvasElement;three:ThreeRenderer|null=null;raf=0;keys=new Set<string>();x=-2;z=24;yaw=0;pitch=-.06;speed=0;driving=false;third=false;car={x:4,z:19,yaw:0};mission=0;quality=1;cat=false;audio=false;evening=false;autoWalking=false;showLabels=true;paused=false;jump=0;jumpV=0;clock=0;last=0;report=0;message='';messageUntil=0;drag=false;lastPointer=[0,0];onState:(s:State)=>void;onMenu:()=>void;onMap:()=>void;ctx:AudioContext|null=null;osc:OscillatorNode|null=null;gain:GainNode|null=null;cleanup:(()=>void)[]=[];disposed=false;
+canvas:HTMLCanvasElement;three:ThreeRenderer|null=null;raf=0;manualStep=false;directingSled=false;simTimeMs=1000;stepHooks=new Set<(dt:number)=>void>();keys=new Set<string>();x=-2;z=24;yaw=0;pitch=-.06;speed=0;driving=false;third=false;car={x:4,z:19,yaw:0};mission=0;quality=1;cat=false;audio=false;evening=false;autoWalking=false;showLabels=true;paused=false;jump=0;jumpV=0;clock=0;last=0;report=0;message='';messageUntil=0;drag=false;lastPointer=[0,0];onState:(s:State)=>void;onMenu:()=>void;onMap:()=>void;ctx:AudioContext|null=null;osc:OscillatorNode|null=null;gain:GainNode|null=null;cleanup:(()=>void)[]=[];disposed=false;
 mapData:MapData;labels:string[]=[];tramLine:P[]=[];tramStops:TramStop[]=[];trafficRoads:Path[]=[];walkRoads:Path[]=[];traffic:TrafficCar[]=[];tramDistance=0;tramDirection=1;tramSpeed=0;tramStopTimer=0;tramAtStop:TramStop|null=null;tramStopRequested=false;lastTramStopDist=-999;onTram=false;wheelSpin=0;actorYaw=0;spawn={x:0,z:0,yaw:0};carSpawn={x:0,z:0,yaw:0};
 destination:Destination|null=null;discovered=new Set<number>();visitedGuides=new Set<string>();onExplore:(id?:number)=>void=()=>{};onGuide:(id?:string)=>void=()=>{};
 race:RaceSession|null=null;onActivities:()=>void=()=>{};
@@ -299,11 +299,19 @@ if(this.gondolaTime!==undefined){
   return;
 }
 if(this.onTram){this.updateTraffic(dt);const bodies=this.tramBodiesAt(),mid=bodies[2]||bodies[0];if(mid){this.x=mid.x;this.z=mid.z;this.speed=this.tramSpeed||0;const turn=(right?1:0)-(left?1:0);if(turn)this.yaw+=turn*dt*1.6;else if(!this.drag){const heading=mid.yaw+(this.tramDirection<0?Math.PI:0);const yd=Math.atan2(Math.sin(heading-this.yaw),Math.cos(heading-this.yaw));this.yaw+=yd*Math.min(1,dt*1.8);}this.actorYaw=this.yaw;}this.restreamActors();this.visitDestination();this.checkGuideVisits();this.updateActivities(dt);if(this.osc&&this.gain){this.osc.frequency.value=55+Math.abs(this.speed)*3;this.gain.gain.value=this.audio?.009:0;}return;}
+if(this.sledding&&this.directingSled){
+  this.restreamActors();
+  this.updateTraffic(dt);
+  return;
+}
 let nx=this.x,nz=this.z;const previousCarYaw=this.car.yaw;
 if(this.driving){this.speed+=(up?12:down?-17:0)*dt;this.speed*=Math.pow(k.has(' ')? .08:up||down?.96:.45,dt);this.speed=Math.max(-9,Math.min(k.has('shift')?36:25,this.speed));this.car.yaw+=((right?1:0)-(left?1:0))*dt*Math.min(1.5,Math.abs(this.speed)*.12)*Math.sign(this.speed||1);nx+=Math.sin(this.car.yaw)*this.speed*dt;nz-=Math.cos(this.car.yaw)*this.speed*dt;const yawDiff=Math.atan2(Math.sin(this.car.yaw-this.yaw),Math.cos(this.car.yaw-this.yaw));this.yaw+=yawDiff*Math.min(1,dt*2);}
 else if(this.sledding){
   const braking=down||k.has(' ');
-  this.speed=Math.max(0,Math.min(12,this.speed+(braking?-12:up?5.2:-1.05)*dt));
+  const fdx=Math.sin(this.actorYaw)*1.6,fdz=-Math.cos(this.actorYaw)*1.6;
+  const slopeDrop=this.mapData?.terrain?(this.groundOffset(this.x,this.z)-this.groundOffset(this.x+fdx,this.z+fdz))/1.6:0;
+  const slopePush=Math.max(-3.2,Math.min(7.2,slopeDrop*25));
+  this.speed=Math.max(0,Math.min(14,this.speed+(braking?-12.5:(up?5.2:-1.05)+slopePush)*dt));
   const turn=(right?1:0)-(left?1:0);
   this.yaw+=turn*dt*(.78+Math.min(this.speed*.09,.72));
   const yawDelta=Math.atan2(Math.sin(this.yaw-this.actorYaw),Math.cos(this.yaw-this.actorYaw));
@@ -322,14 +330,35 @@ this.checkGuideVisits();
 this.updateActivities(dt);
 if(this.osc&&this.gain){this.osc.frequency.value=40+Math.abs(this.speed)*4;this.gain.gain.value=this.audio?(this.driving?.012:.002):0;}
 }
-frame(t:number){
+setManualStep(on:boolean){
+  if(this.manualStep===on)return;
+  this.manualStep=on;
+  this.report=0;
+  if(on){cancelAnimationFrame(this.raf);this.raf=0;}
+  else if(!this.disposed&&!this.raf){this.last=0;this.raf=requestAnimationFrame(n=>this.frame(n));}
+}
+stepSimulation(dt:number){
   if(this.disposed)return;
+  for(const fn of [...this.stepHooks])fn(dt);
+  this.simTimeMs+=dt*1000;
+  this.renderStep(dt,this.simTimeMs);
+}
+frame(t:number){
+  if(this.disposed||this.manualStep)return;
   try{this.drawFrame(t)}catch(error){
     console.error('Eskişehir render',error);
     this.onFrameError(error);
   }
 }
-private drawFrame(t:number){const elapsed=this.last?Math.max(0,(t-this.last)/1000):.016;const dt=Math.min(.05,elapsed);this.last=t;this.update(dt);
+private drawFrame(t:number){
+  const elapsed=this.last?Math.max(0,(t-this.last)/1000):.016;
+  const dt=Math.min(.05,elapsed);
+  this.last=t;
+  for(const fn of [...this.stepHooks])fn(dt);
+  this.renderStep(dt,t);
+  if(!this.manualStep)this.raf=requestAnimationFrame(n=>this.frame(n));
+}
+private renderStep(dt:number,t:number){this.update(dt);
 let eye:V3,target:V3;const sy=Math.sin(this.yaw),cy=Math.cos(this.yaw),gy=this.driving||this.onTram||this.onGondola||this.sledding?this.groundOffset(this.x,this.z):this.walkingGroundOffset(this.x,this.z);
 if(this.onTram){const bodies=this.tramBodiesAt(),front=bodies[this.tramDirection>0?4:0]||bodies[0];if(this.third){const back=14;eye=[this.x-sy*back,5.4+gy,this.z+cy*back];target=[this.x+sy*10,2.1+gy+this.pitch*10,this.z-cy*10];}else if(front){const h=front.yaw+(this.tramDirection<0?Math.PI:0),fx=Math.sin(h),fz=-Math.cos(h);eye=[front.x+fx*2.9,2.15,front.z+fz*2.9];target=[eye[0]+sy*18,eye[1]+this.pitch*15,eye[2]-cy*18];}else{eye=[this.x,2.2,this.z];target=[this.x+sy*15,2.2+this.pitch*15,this.z-cy*15];}}
 else if(this.third){const back=this.driving?6.65+Math.min(1.15,Math.abs(this.speed)*.035):this.sledding?4.9:5;eye=[this.x-sy*back,(this.driving?3.05:this.sledding?2.45:3.1+this.jump)+gy,this.z+cy*back];target=[this.x+sy*8,1.5+gy+this.pitch*10,this.z-cy*8];}
@@ -345,7 +374,6 @@ if(this.three){
   const mp=missions[this.mission];
   this.three.render({eye,target,playerX:this.x,playerY:this.jump+gy,playerZ:this.z,playerYaw:this.yaw,actorYaw:this.actorYaw,playerMoving:(this.speed>1||this.autoWalking)&&!this.onGondola,onGondola:this.onGondola,gondolaTime:this.gondolaTime,gondolaStationId:this.activeGondola?.id,sledding:this.sledding,showWoman:!this.driving&&!this.onTram&&this.third,showCat:this.cat&&!this.onTram&&!this.onGondola,catPos:[cx,this.groundOffset(cx,cz),cz],clock:this.clock,dt,quality:this.quality,evening:this.evening,fastMoving:this.autoWalking,cars,tram,pedestrians:peds,missionPos:this.challengeRunning()?null:mp?[mp.x,mp.z]:null,routePoints:this.raceActive()?this.race!.state.route:this.destination?.route||null,destinationPoint:this.raceActive()?this.race!.state.next:this.destination?.point||null,raceGate:this.raceGate()});
 }
-if(!this.report||t-this.report>120){this.report=t;const p=missions[this.mission];const bestName=this.spatialMap().roadName(this.x,this.z);let hood='',hoodDist=650;for(const pl of this.mapData.places||[]){const d=Math.hypot(pl.x-this.x,pl.z-this.z);if(d<hoodDist){hoodDist=d;hood=pl.name;}}const worldLabels=this.three&&this.showLabels?this.three.projectLabels(this.x,this.z):[];const nearTram=this.nearestTramCar();const nearStop=this.nearestTramStopToPlayer();const gondola=this.nearestGondola();this.onState({...this.explorationState(),activity:this.activityState(),performance:this.three?.performanceStats,x:this.x,z:this.z,yaw:this.yaw,speed:Math.round(Math.abs(this.speed)*3.6),driving:this.driving,onTram:this.onTram,onGondola:this.onGondola,nearGondola:this.nearGondola(),gondolaDistance:gondola?.distance,gondolaName:this.activeGondola?.name??gondola?.station.name,gondolaSeconds:this.gondolaTime===undefined?undefined:Math.ceil(gondolaTripDuration(this.activeGondola!)-this.gondolaTime),sledding:this.sledding,third:this.third,mission:this.mission,distance:p?Math.round(Math.hypot(p.x-this.x,p.z-this.z)):0,district:bestName.toLocaleUpperCase('tr'),neighborhood:hood?hood.toLocaleUpperCase('tr'):undefined,message:this.clock<this.messageUntil?this.message:'',calledCar:this.calledHere(),carDistance:Math.hypot(this.x-this.car.x,this.z-this.car.z),carX:this.car.x,carZ:this.car.z,tramDistance:nearTram?nearTram.dist:999,tramAtStop:this.tramAtStop?.name,tramNextStop:this.nextTramStop()||undefined,tramStopRequested:this.tramStopRequested,nearbyTramStop:nearStop&&nearStop.dist<stopRadius?{name:nearStop.stop.name,distance:Math.round(nearStop.dist)}:undefined,cat:this.cat,quality:this.quality,audio:this.audio,evening:this.evening,showLabels:this.showLabels,worldLabels,visitedGuides:[...(this.visitedGuides||[])]});}
-this.raf=requestAnimationFrame(n=>this.frame(n));}
+if(!this.report||t-this.report>120){this.report=t;const p=missions[this.mission];const bestName=this.spatialMap().roadName(this.x,this.z);let hood='',hoodDist=650;for(const pl of this.mapData.places||[]){const d=Math.hypot(pl.x-this.x,pl.z-this.z);if(d<hoodDist){hoodDist=d;hood=pl.name;}}const worldLabels=this.three&&this.showLabels?this.three.projectLabels(this.x,this.z):[];const nearTram=this.nearestTramCar();const nearStop=this.nearestTramStopToPlayer();const gondola=this.nearestGondola();this.onState({...this.explorationState(),activity:this.activityState(),performance:this.three?.performanceStats,x:this.x,z:this.z,yaw:this.yaw,speed:Math.round(Math.abs(this.speed)*3.6),driving:this.driving,onTram:this.onTram,onGondola:this.onGondola,nearGondola:this.nearGondola(),gondolaDistance:gondola?.distance,gondolaName:this.activeGondola?.name??gondola?.station.name,gondolaSeconds:this.gondolaTime===undefined?undefined:Math.ceil(gondolaTripDuration(this.activeGondola!)-this.gondolaTime),sledding:this.sledding,third:this.third,mission:this.mission,distance:p?Math.round(Math.hypot(p.x-this.x,p.z-this.z)):0,district:bestName.toLocaleUpperCase('tr'),neighborhood:hood?hood.toLocaleUpperCase('tr'):undefined,message:this.clock<this.messageUntil?this.message:'',calledCar:this.calledHere(),carDistance:Math.hypot(this.x-this.car.x,this.z-this.car.z),carX:this.car.x,carZ:this.car.z,tramDistance:nearTram?nearTram.dist:999,tramAtStop:this.tramAtStop?.name,tramNextStop:this.nextTramStop()||undefined,tramStopRequested:this.tramStopRequested,nearbyTramStop:nearStop&&nearStop.dist<stopRadius?{name:nearStop.stop.name,distance:Math.round(nearStop.dist)}:undefined,cat:this.cat,quality:this.quality,audio:this.audio,evening:this.evening,showLabels:this.showLabels,worldLabels,visitedGuides:[...(this.visitedGuides||[])]});}}
 destroy(){this.disposed=true;cancelAnimationFrame(this.raf);this.cleanup.forEach(fn=>fn());if(document.pointerLockElement===this.canvas)document.exitPointerLock();this.osc?.stop();void this.ctx?.close();this.three?.dispose();this.three=null;}
 }
