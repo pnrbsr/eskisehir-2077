@@ -204,10 +204,11 @@ export class CenterNewYearLights {
       bulbs,
     );
 
-    // 4. Ulus Anıtı New Year Pine Trees & "2027" Illuminated Photo Frame
-    this.addNewYearTree(-646.5, -481.0, 9.2, pineMat, snowMat, woodMat, bulbs);
-    this.addNewYearTree(-620.0, -478.0, 6.8, pineMat, snowMat, woodMat, bulbs);
-    this.addPhotoFrame(-624.5, -468.5, Math.atan2(-661.7 - -624.5, -491.0 - -468.5) + Math.PI, frameMetalMat, bulbs);
+    // 4. Ulus Anıtı New Year Pine Trees (flanking the monument, never blocking it) & human-scale 2027 Photo Frame
+    this.addNewYearTree(-653.5, -477.5, 5.8, pineMat, snowMat, woodMat, bulbs);
+    this.addNewYearTree(-670.5, -504.5, 5.8, pineMat, snowMat, woodMat, bulbs);
+    this.addRoundaboutLightRing(-661.7, -491.0, 14.5, bulbs, wirePositions);
+    this.addPhotoFrame(-636.0, -478.0, Math.atan2(-634.0 - -636.0, -468.0 - -478.0), frameMetalMat, bulbs);
 
     // Build all catenary wires in 1 draw call
     if (wirePositions.length > 0) {
@@ -242,7 +243,7 @@ export class CenterNewYearLights {
       [-76.0, 4.4, -25.5],   // Köprübaşı light tunnel
       [-156.0, 4.8, -88.0],  // Adalar / Göksu
       [-355.0, 5.8, -274.5], // Doktorlar Caddesi
-      [-636.0, 5.2, -476.0], // Ulus Anıtı New Year plaza
+      [-653.0, 7.5, -485.0], // Ulus Anıtı monument & New Year plaza
     ];
     for (const [lx, ly, lz] of anchors) {
       const pl = new THREE.PointLight(0xffc366, 22, 52, 1.65);
@@ -595,50 +596,79 @@ export class CenterNewYearLights {
     this.root.add(tree);
   }
 
+  private addRoundaboutLightRing(
+    cx: number,
+    cz: number,
+    radius: number,
+    bulbs: BulbPlacement[],
+    wirePositions: number[],
+  ) {
+    const segs = 32;
+    const palette = [0xffd87c, 0xfff5dc, 0x9be2ff, 0xffb347];
+    let prev: [number, number, number] | null = null;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const wx = cx + Math.cos(a) * radius;
+      const wz = cz + Math.sin(a) * radius;
+      const wy = this.ground(wx, wz) + 1.15;
+      if (prev) wirePositions.push(prev[0], prev[1], prev[2], wx, wy, wz);
+      prev = [wx, wy, wz];
+      if (i < segs) {
+        bulbs.push({
+          x: wx,
+          y: wy + 0.06,
+          z: wz,
+          scale: i % 4 === 0 ? 1.3 : 0.95,
+          color: palette[i % palette.length],
+        });
+      }
+    }
+  }
+
   private addPhotoFrame(x: number, z: number, yaw: number, metalMat: THREE.Material, bulbs: BulbPlacement[]) {
     const baseY = this.ground(x, z);
     const g = new THREE.Group();
     g.position.set(x, baseY, z);
     g.rotation.y = yaw;
 
-    const w = 3.6;
-    const h = 2.8;
-    const baseGeo = new THREE.BoxGeometry(w + 0.6, 0.32, 0.85);
-    const pillarGeo = new THREE.BoxGeometry(0.22, h, 0.22);
-    const topGeo = new THREE.BoxGeometry(w + 0.22, 0.24, 0.22);
+    const w = 2.2;
+    const h = 2.15;
+    const baseGeo = new THREE.BoxGeometry(w + 0.4, 0.24, 0.6);
+    const pillarGeo = new THREE.BoxGeometry(0.14, h, 0.14);
+    const topGeo = new THREE.BoxGeometry(w + 0.14, 0.16, 0.14);
     this.disposables.push(baseGeo, pillarGeo, topGeo);
 
     const base = new THREE.Mesh(baseGeo, metalMat);
-    base.position.set(0, 0.16, 0);
+    base.position.set(0, 0.12, 0);
     g.add(base);
 
     for (const side of [-1, 1]) {
       const p = new THREE.Mesh(pillarGeo, this.tubeMat);
-      p.position.set(side * (w * 0.5), 0.32 + h * 0.5, 0);
+      p.position.set(side * (w * 0.5), 0.24 + h * 0.5, 0);
       g.add(p);
     }
 
     const top = new THREE.Mesh(topGeo, this.tubeMat);
-    top.position.set(0, 0.32 + h, 0);
+    top.position.set(0, 0.24 + h, 0);
     g.add(top);
 
     const bot = new THREE.Mesh(topGeo, this.iceTubeMat);
-    bot.position.set(0, 0.38, 0);
+    bot.position.set(0, 0.28, 0);
     g.add(bot);
 
     this.root.add(g);
 
-    this.addBannerSign(x, baseY + h + 0.88, z, yaw, '2027 · ESKİŞEHİR', 'ULUS ANITI · MUTLU YILLAR', 3.9, 0.92);
+    this.addBannerSign(x, baseY + h + 0.62, z, yaw, '2027 · ESKİŞEHİR', 'ULUS ANITI · MUTLU YILLAR', 2.45, 0.58);
 
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
-    for (let i = -4; i <= 4; i++) {
-      const lx = (i / 4) * (w * 0.5);
+    for (let i = -3; i <= 3; i++) {
+      const lx = (i / 3) * (w * 0.5);
       bulbs.push({
         x: x + lx * c,
-        y: baseY + h + 0.32,
+        y: baseY + h + 0.24,
         z: z - lx * s,
-        scale: 1.25,
+        scale: 1.0,
         color: i % 2 === 0 ? 0xffd778 : 0x9be2ff,
       });
     }
