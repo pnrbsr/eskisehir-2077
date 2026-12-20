@@ -39,6 +39,7 @@ import { Sumer78Cafe, SUMER_78_BUILDING_ID } from './Sumer78Cafe';
 import { KareKahveCafe, KARE_KAHVE_POI_ID } from './KareKahve';
 import { buildTofasExterior, TofasCockpit } from './TofasCar';
 import { OdunpazariWinterLights } from './OdunpazariWinterLights';
+import { CenterNewYearLights } from './CenterNewYearLights';
 import {chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility} from './RenderChunks';
 import type {StaticCell} from './RenderChunks';
 import {sharedSpatial,SpatialGrid} from './Spatial';
@@ -496,6 +497,7 @@ export class ThreeRenderer {
   kareKahve: KareKahveCafe | null = null;
   tofasCockpit: TofasCockpit;
   odunpazariLights: OdunpazariWinterLights | null = null;
+  centerNewYearLights: CenterNewYearLights | null = null;
   eveningFacadeMats: THREE.MeshStandardMaterial[] = [];
   eveningShopMat: THREE.MeshStandardMaterial | null = null;
   jet: THREE.Group;
@@ -1706,6 +1708,7 @@ export class ThreeRenderer {
     if (data.buildings.some(b => b.id === 1061164222)) {
       this.odunpazariLights = new OdunpazariWinterLights(this.scene, data);
     }
+    this.centerNewYearLights = new CenterNewYearLights(this.scene, data);
 
     // 8. Winter Trees (real OSM trees + riverside & boulevard & park trees)
     this.buildTrees(data);
@@ -3680,6 +3683,7 @@ export class ThreeRenderer {
       this.sumer78?.update(state.clock,state.playerX,state.playerZ,evening);
       this.kareKahve?.update(state.clock,evening);
       this.odunpazariLights?.update(state.clock,state.playerX,state.playerZ,evening);
+      this.centerNewYearLights?.update(state.clock,state.playerX,state.playerZ,evening);
       this.tasteStopUpdateAt=clockMs;
     }
 
@@ -3918,6 +3922,7 @@ export class ThreeRenderer {
     this.kareKahve?.dispose();
     this.tofasCockpit.dispose();
     this.odunpazariLights?.dispose();
+    this.centerNewYearLights?.dispose();
     for (const group of [...this.activeShopSigns.values(), ...this.activeStreetSigns.values()]) this.disposeSign(group);
     this.activeShopSigns.clear();
     this.activeStreetSigns.clear();
