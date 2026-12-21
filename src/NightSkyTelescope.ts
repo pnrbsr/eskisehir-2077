@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { MapData } from './MapData';
 import { terrainSampler } from './Terrain';
 
-// Shared celestial direction for the 21 December Longest Night Moon (NNE sky, ~28° altitude so it clears rooftops)
-const MOON_RAW = new THREE.Vector3(0.34, 0.48, -0.81).normalize();
+// Shared celestial direction for the 21 December Longest Night Moon (~46° altitude so it clears downtown rooftops)
+const MOON_RAW = new THREE.Vector3(0.28, 0.72, -0.64).normalize();
 export const MOON_DIR: readonly [number, number, number] = [MOON_RAW.x, MOON_RAW.y, MOON_RAW.z];
 
 // Notable winter solstice night-sky targets for live telescope HUD readout
