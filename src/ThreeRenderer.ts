@@ -889,14 +889,6 @@ export class ThreeRenderer {
             float duskBand = exp(-abs(d.y - 0.03) * 7.5);
             float west = max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(-0.78, 0.0, 0.62))));
             col += vec3(0.36, 0.17, 0.13) * duskBand * (0.35 + 0.65 * pow(west, 2.2)) * uEvening;
-            if(d.y > 0.18){
-              vec2 starUv = floor(d.xz / (d.y + 0.35) * 140.0);
-              float st = hash(starUv);
-              if(st > 0.9965){
-                float tw = 0.65 + 0.35 * sin(uTime * 2.4 + st * 90.0);
-                col += vec3(0.85, 0.90, 1.0) * smoothstep(0.18, 0.48, d.y) * tw * uEvening * 0.85;
-              }
-            }
           }
           // Soft winter clouds above horizon
           if(d.y > 0.03){
