@@ -99,8 +99,8 @@
 .telescope-hud-bottom strong{font-size:14px;letter-spacing:.1em;color:#ffe08f}
 .telescope-hud-bottom span{font-size:11px;letter-spacing:.08em;color:rgba(218,234,255,.82)}
 .telescope-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:6px;pointer-events:auto}
-.telescope-actions button{padding:5px 10px;border-radius:999px;border:1px solid rgba(180,216,255,.35);background:rgba(20,34,58,.86);color:#eef6ff;font-size:11px;font-weight:600;cursor:pointer}
+.telescope-actions button{padding:7px 12px;min-height:36px;border-radius:999px;border:1px solid rgba(180,216,255,.35);background:rgba(20,34,58,.86);color:#eef6ff;font-size:12px;font-weight:600;cursor:pointer;touch-action:manipulation}
 .telescope-actions button:hover{background:rgba(36,60,96,.95);border-color:#ffd982}
 .reels-mode .telescope-hud-top{top:128px}
 .reels-mode .telescope-hud-bottom{bottom:275px}
-.telescope-active .crosshair,.telescope-active .world-labels{display:none!important}
+.telescope-active .crosshair,.telescope-active .world-labels,.telescope-active .mobile-controls,.telescope-active .mission-card,.telescope-active .mobile-menu,.telescope-active .city-actions,.telescope-active .top-right,.telescope-active .game-title,.telescope-active .controls,.telescope-active .player-mode{display:none!important}
