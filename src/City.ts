@@ -235,7 +235,7 @@ listen(window,'keyup',((e:KeyboardEvent)=>{this.keys.delete(e.key.toLowerCase())
 listen(this.canvas,'pointerdown',((e:PointerEvent)=>{this.drag=true;this.lastPointer=[e.clientX,e.clientY];this.canvas.setPointerCapture(e.pointerId)}) as EventListener);
 listen(this.canvas,'pointerup',()=>this.drag=false);listen(this.canvas,'pointercancel',()=>this.drag=false);
 listen(this.canvas,'pointermove',((e:PointerEvent)=>{if(this.paused)return;const maxP=this.telescope?1.15:.55,scale=this.telescope?1/Math.max(1,this.telescopeZoom*.72):1;if(document.pointerLockElement===this.canvas){this.yaw+=e.movementX*.003*scale;this.pitch=Math.max(-.65,Math.min(maxP,this.pitch-e.movementY*.002*scale));}else if(this.drag){this.yaw+=(e.clientX-this.lastPointer[0])*.005*scale;this.pitch=Math.max(-.65,Math.min(maxP,this.pitch-(e.clientY-this.lastPointer[1])*.003*scale));this.lastPointer=[e.clientX,e.clientY];}}) as EventListener);
-listen(this.canvas,'wheel',((e:WheelEvent)=>{if(!this.telescope||this.paused)return;e.preventDefault();this.telescopeZoom=Math.max(2.2,Math.min(9.5,this.telescopeZoom-(e.deltaY>0?.55:-.55)));}) as EventListener);
+listen(this.canvas,'wheel',((e:WheelEvent)=>{if(!this.telescope||this.paused)return;e.preventDefault();const factor=e.deltaY>0?0.84:1.19;this.telescopeZoom=Math.max(2.0,Math.min(25.0,this.telescopeZoom*factor));}) as EventListener);
 listen(this.canvas,'dblclick',()=>{Promise.resolve(this.canvas.requestPointerLock?.()).catch(()=>this.notice('Fareyi sürükleyerek de etrafa bakabilirsin.'))});
 }
 action(k:string){if(k==='h'||k==='escape'){if(document.pointerLockElement)document.exitPointerLock();this.onMenu();return}if(k==='m'){this.onMap();return}if(k==='i'||k==='ı'){if(document.pointerLockElement)document.exitPointerLock();this.onExplore();return;}if(k==='p'){if(document.pointerLockElement)document.exitPointerLock();this.onGuide();return;}if(k==='j'){if(document.pointerLockElement)document.exitPointerLock();this.onActivities();return;}if(this.paused&&!['q','b','l'].includes(k))return;
@@ -324,10 +324,10 @@ if(this.sledding&&this.directingSled){
   return;
 }
 if(this.telescope){
-  const zoomDelta=((up?1:0)-(down?1:0))*dt*2.8;
-  if(zoomDelta)this.telescopeZoom=Math.max(2.2,Math.min(9.5,this.telescopeZoom+zoomDelta));
+  const zoomDir=(up?1:0)-(down?1:0);
+  if(zoomDir)this.telescopeZoom=Math.max(2.0,Math.min(25.0,this.telescopeZoom*Math.pow(2.2,zoomDir*dt)));
   const pan=(right?1:0)-(left?1:0);
-  if(pan){this.yaw+=pan*dt*(.45/Math.max(1,this.telescopeZoom*.45));this.actorYaw=this.yaw;}
+  if(pan){this.yaw+=pan*dt*(.45/Math.max(1,this.telescopeZoom*.55));this.actorYaw=this.yaw;}
   this.speed=0;
   this.restreamActors();
   this.updateTraffic(dt);

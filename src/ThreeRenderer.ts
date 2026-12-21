@@ -3642,7 +3642,7 @@ export class ThreeRenderer {
     const inTelescope = (state.telescopeZoom || 1) > 1.5;
     this.snowNearPoints.visible = !inTelescope;
     this.snowFarPoints.visible = !inTelescope;
-    const targetFov = Math.max(6.5, Math.min(58, 58 / Math.max(1, state.telescopeZoom || 1)));
+    const targetFov = Math.max(2.2, Math.min(58, 58 / Math.max(1, state.telescopeZoom || 1)));
     if (Math.abs(targetFov - this.lastFov) > 0.02) {
       this.lastFov = targetFov;
       this.camera.fov = targetFov;
