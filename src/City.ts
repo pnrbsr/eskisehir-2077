@@ -5,6 +5,7 @@ import type {VehicleBody} from './Traffic';
 import {findStreetRoute,roadAllowsCars} from './Route';
 import type {POI} from './MapData';
 import {ThreeRenderer} from './ThreeRenderer';
+import {MOON_DIR} from './NightSkyTelescope';
 import type {ProjectedLabel} from './ThreeRenderer';
 import type {GuideStop} from './TouristGuide';
 import {createSprint,RaceSession} from './Activities';
@@ -19,7 +20,7 @@ export type Mission={name:string;district:string;x:number;z:number};
 export type TramStop={name:string;distance:number;x:number;z:number};
 export const missions:Mission[]=[];
 export type Destination={poi:POI;point:P;route:P[];meters:number;mode:string};
-export type State={x:number;z:number;yaw:number;speed:number;driving:boolean;onTram?:boolean;onGondola?:boolean;nearGondola?:boolean;gondolaDistance?:number;gondolaName?:string;gondolaSeconds?:number;sledding?:boolean;third:boolean;mission:number;distance:number;district:string;neighborhood?:string;message:string;calledCar?:boolean;carDistance:number;carX:number;carZ:number;tramDistance?:number;tramAtStop?:string;tramNextStop?:{name:string;distance:number};tramStopRequested?:boolean;nearbyTramStop?:{name:string;distance:number};cat:boolean;quality:number;audio:boolean;evening?:boolean;activity?:ActivityState;performance?:{fps:number;drawCalls:number;triangles:number;pixelRatio:number};showLabels?:boolean;worldLabels?:ProjectedLabel[];visitedGuides?:string[];target?:{id:number;name:string;x:number;z:number;distance:number;route:P[];mode:string};discovered?:number[];nearby?:POI};
+export type State={x:number;z:number;yaw:number;pitch?:number;speed:number;driving:boolean;onTram?:boolean;onGondola?:boolean;nearGondola?:boolean;gondolaDistance?:number;gondolaName?:string;gondolaSeconds?:number;sledding?:boolean;telescope?:boolean;telescopeZoom?:number;third:boolean;mission:number;distance:number;district:string;neighborhood?:string;message:string;calledCar?:boolean;carDistance:number;carX:number;carZ:number;tramDistance?:number;tramAtStop?:string;tramNextStop?:{name:string;distance:number};tramStopRequested?:boolean;nearbyTramStop?:{name:string;distance:number};cat:boolean;quality:number;audio:boolean;evening?:boolean;activity?:ActivityState;performance?:{fps:number;drawCalls:number;triangles:number;pixelRatio:number};showLabels?:boolean;worldLabels?:ProjectedLabel[];visitedGuides?:string[];target?:{id:number;name:string;x:number;z:number;distance:number;route:P[];mode:string};discovered?:number[];nearby?:POI};
 type TrafficCar=VehicleBody&{id:number;road:Path;progress:number;direction:number;speed:number;cruise:number;color:V3};
 const stopRadius=14;
 const boardingRadius=8.5;
@@ -83,6 +84,8 @@ export class City{
     return progress;
   }
   sledding=false;
+  telescope=false;
+  telescopeZoom=4.2;
   pickup?:{origin:P;car:{x:number;z:number;yaw:number}};
   calledHere(){return !!this.pickup&&this.pickup.car===this.car&&!this.driving&&!this.onTram&&Math.hypot(this.x-this.pickup.origin[0],this.z-this.pickup.origin[1])<12;}
   callCar(){
@@ -230,7 +233,8 @@ listen(window,'keydown',((ev:KeyboardEvent)=>{if((ev.target as HTMLElement).matc
 listen(window,'keyup',((e:KeyboardEvent)=>{this.keys.delete(e.key.toLowerCase())}) as EventListener);listen(window,'blur',()=>{this.keys.clear();this.drag=false});
 listen(this.canvas,'pointerdown',((e:PointerEvent)=>{this.drag=true;this.lastPointer=[e.clientX,e.clientY];this.canvas.setPointerCapture(e.pointerId)}) as EventListener);
 listen(this.canvas,'pointerup',()=>this.drag=false);listen(this.canvas,'pointercancel',()=>this.drag=false);
-listen(this.canvas,'pointermove',((e:PointerEvent)=>{if(this.paused)return;if(document.pointerLockElement===this.canvas){this.yaw+=e.movementX*.003;this.pitch=Math.max(-.65,Math.min(.55,this.pitch-e.movementY*.002));}else if(this.drag){this.yaw+=(e.clientX-this.lastPointer[0])*.005;this.pitch=Math.max(-.65,Math.min(.55,this.pitch-(e.clientY-this.lastPointer[1])*.003));this.lastPointer=[e.clientX,e.clientY];}}) as EventListener);
+listen(this.canvas,'pointermove',((e:PointerEvent)=>{if(this.paused)return;const maxP=this.telescope?1.15:.55,scale=this.telescope?1/Math.max(1,this.telescopeZoom*.72):1;if(document.pointerLockElement===this.canvas){this.yaw+=e.movementX*.003*scale;this.pitch=Math.max(-.65,Math.min(maxP,this.pitch-e.movementY*.002*scale));}else if(this.drag){this.yaw+=(e.clientX-this.lastPointer[0])*.005*scale;this.pitch=Math.max(-.65,Math.min(maxP,this.pitch-(e.clientY-this.lastPointer[1])*.003*scale));this.lastPointer=[e.clientX,e.clientY];}}) as EventListener);
+listen(this.canvas,'wheel',((e:WheelEvent)=>{if(!this.telescope||this.paused)return;e.preventDefault();this.telescopeZoom=Math.max(2.2,Math.min(9.5,this.telescopeZoom-(e.deltaY>0?.55:-.55)));}) as EventListener);
 listen(this.canvas,'dblclick',()=>{Promise.resolve(this.canvas.requestPointerLock?.()).catch(()=>this.notice('Fareyi sürükleyerek de etrafa bakabilirsin.'))});
 }
 action(k:string){if(k==='h'||k==='escape'){if(document.pointerLockElement)document.exitPointerLock();this.onMenu();return}if(k==='m'){this.onMap();return}if(k==='i'||k==='ı'){if(document.pointerLockElement)document.exitPointerLock();this.onExplore();return;}if(k==='p'){if(document.pointerLockElement)document.exitPointerLock();this.onGuide();return;}if(k==='j'){if(document.pointerLockElement)document.exitPointerLock();this.onActivities();return;}if(this.paused&&!['q','b','l'].includes(k))return;
@@ -257,7 +261,21 @@ if(k==='v'){this.callCar();return;}
 if(k==='rescue'){this.cancelActivities(false);if(this.playerBodyBlocked(this.carBody(this.carSpawn.x,this.carSpawn.z,this.carSpawn.yaw))){this.notice('Araç başlangıç noktası şu an dolu.');return;}this.car={...this.carSpawn};if(this.driving){this.x=this.car.x;this.z=this.car.z;this.yaw=this.car.yaw;this.speed=0;}this.notice('Araç yola alındı.');}
 if(k==='q'){this.quality=(this.quality+1)%3;this.notice('Grafik kalitesi: '+['DÜŞÜK','ORTA','YÜKSEK'][this.quality]);}
 if(k==='l'){this.showLabels=!this.showLabels;this.notice(this.showLabels?'Yer ve dükkân etiketleri açık.':'Yer etiketleri gizlendi.');}
-if(k==='n'){this.evening=!this.evening;this.notice(this.evening?'Akşam kış atmosferi açıldı · 19:30':'Gündüz kış atmosferine dönüldü · 14:26');}
+if(k==='n'){this.evening=!this.evening;if(!this.evening)this.telescope=false;this.notice(this.evening?'Akşam kış atmosferi açıldı · 21 Aralık En Uzun Gece':'Gündüz kış atmosferine dönüldü · 14:26');}
+if(k==='o'){
+  this.telescope=!this.telescope;
+  if(this.telescope){
+    this.evening=true;
+    this.driving=false;this.onTram=false;this.sledding=false;this.third=false;this.speed=0;
+    this.telescopeZoom=4.2;
+    this.aimAtMoon();
+    this.notice('Teleskop açık · Fareyle gökyüzünü tara, W/S veya tekerlekle yakınlaştır · O ile çık');
+  }else{
+    this.pitch=Math.min(.35,this.pitch);
+    this.notice('Teleskop kapatıldı.');
+  }
+  return;
+}
 if(k===' '&&!this.driving&&!this.onTram&&!this.sledding&&this.jump===0)this.jumpV=4;
 if(k==='b')this.toggleAudio();
 }
@@ -300,6 +318,16 @@ if(this.gondolaTime!==undefined){
 }
 if(this.onTram){this.updateTraffic(dt);const bodies=this.tramBodiesAt(),mid=bodies[2]||bodies[0];if(mid){this.x=mid.x;this.z=mid.z;this.speed=this.tramSpeed||0;const turn=(right?1:0)-(left?1:0);if(turn)this.yaw+=turn*dt*1.6;else if(!this.drag){const heading=mid.yaw+(this.tramDirection<0?Math.PI:0);const yd=Math.atan2(Math.sin(heading-this.yaw),Math.cos(heading-this.yaw));this.yaw+=yd*Math.min(1,dt*1.8);}this.actorYaw=this.yaw;}this.restreamActors();this.visitDestination();this.checkGuideVisits();this.updateActivities(dt);if(this.osc&&this.gain){this.osc.frequency.value=55+Math.abs(this.speed)*3;this.gain.gain.value=this.audio?.009:0;}return;}
 if(this.sledding&&this.directingSled){
+  this.restreamActors();
+  this.updateTraffic(dt);
+  return;
+}
+if(this.telescope){
+  const zoomDelta=((up?1:0)-(down?1:0))*dt*2.8;
+  if(zoomDelta)this.telescopeZoom=Math.max(2.2,Math.min(9.5,this.telescopeZoom+zoomDelta));
+  const pan=(right?1:0)-(left?1:0);
+  if(pan){this.yaw+=pan*dt*(.45/Math.max(1,this.telescopeZoom*.45));this.actorYaw=this.yaw;}
+  this.speed=0;
   this.restreamActors();
   this.updateTraffic(dt);
   return;
@@ -372,8 +400,9 @@ if(this.three){
   const tram=this.tramBodiesAt().map((p,j)=>({x:p.x,z:p.z,yaw:p.yaw,headlightFront:j===4&&this.tramDirection>0,headlightBack:j===0&&this.tramDirection<0}));
   const peds=this.pedestrians().map(w=>({x:w.x,y:this.groundOffset(w.x,w.z),z:w.z,yaw:w.yaw,phase:w.phase,color:w.color}));
   const mp=missions[this.mission];
-  this.three.render({eye,target,playerX:this.x,playerY:this.jump+gy,playerZ:this.z,playerYaw:this.yaw,actorYaw:this.actorYaw,playerMoving:(this.speed>1||this.autoWalking)&&!this.onGondola,onGondola:this.onGondola,gondolaTime:this.gondolaTime,gondolaStationId:this.activeGondola?.id,sledding:this.sledding,showWoman:!this.driving&&!this.onTram&&this.third,showCat:this.cat&&!this.onTram&&!this.onGondola,catPos:[cx,this.groundOffset(cx,cz),cz],clock:this.clock,dt,quality:this.quality,evening:this.evening,cockpit:this.driving&&!this.third,speed:this.speed,fastMoving:this.autoWalking,cars,tram,pedestrians:peds,missionPos:this.challengeRunning()?null:mp?[mp.x,mp.z]:null,routePoints:this.raceActive()?this.race!.state.route:this.destination?.route||null,destinationPoint:this.raceActive()?this.race!.state.next:this.destination?.point||null,raceGate:this.raceGate()});
+  this.three.render({eye,target,playerX:this.x,playerY:this.jump+gy,playerZ:this.z,playerYaw:this.yaw,actorYaw:this.actorYaw,playerMoving:(this.speed>1||this.autoWalking)&&!this.onGondola,onGondola:this.onGondola,gondolaTime:this.gondolaTime,gondolaStationId:this.activeGondola?.id,sledding:this.sledding,showWoman:!this.driving&&!this.onTram&&this.third&&!this.telescope,showCat:this.cat&&!this.onTram&&!this.onGondola&&!this.telescope,catPos:[cx,this.groundOffset(cx,cz),cz],clock:this.clock,dt,quality:this.quality,evening:this.evening,telescopeZoom:this.telescope?this.telescopeZoom:1,cockpit:this.driving&&!this.third,speed:this.speed,fastMoving:this.autoWalking,cars,tram,pedestrians:peds,missionPos:this.challengeRunning()?null:mp?[mp.x,mp.z]:null,routePoints:this.raceActive()?this.race!.state.route:this.destination?.route||null,destinationPoint:this.raceActive()?this.race!.state.next:this.destination?.point||null,raceGate:this.raceGate()});
 }
-if(!this.report||t-this.report>120){this.report=t;const p=missions[this.mission];const bestName=this.spatialMap().roadName(this.x,this.z);let hood='',hoodDist=650;for(const pl of this.mapData.places||[]){const d=Math.hypot(pl.x-this.x,pl.z-this.z);if(d<hoodDist){hoodDist=d;hood=pl.name;}}const worldLabels=this.three&&this.showLabels?this.three.projectLabels(this.x,this.z):[];const nearTram=this.nearestTramCar();const nearStop=this.nearestTramStopToPlayer();const gondola=this.nearestGondola();this.onState({...this.explorationState(),activity:this.activityState(),performance:this.three?.performanceStats,x:this.x,z:this.z,yaw:this.yaw,speed:Math.round(Math.abs(this.speed)*3.6),driving:this.driving,onTram:this.onTram,onGondola:this.onGondola,nearGondola:this.nearGondola(),gondolaDistance:gondola?.distance,gondolaName:this.activeGondola?.name??gondola?.station.name,gondolaSeconds:this.gondolaTime===undefined?undefined:Math.ceil(gondolaTripDuration(this.activeGondola!)-this.gondolaTime),sledding:this.sledding,third:this.third,mission:this.mission,distance:p?Math.round(Math.hypot(p.x-this.x,p.z-this.z)):0,district:bestName.toLocaleUpperCase('tr'),neighborhood:hood?hood.toLocaleUpperCase('tr'):undefined,message:this.clock<this.messageUntil?this.message:'',calledCar:this.calledHere(),carDistance:Math.hypot(this.x-this.car.x,this.z-this.car.z),carX:this.car.x,carZ:this.car.z,tramDistance:nearTram?nearTram.dist:999,tramAtStop:this.tramAtStop?.name,tramNextStop:this.nextTramStop()||undefined,tramStopRequested:this.tramStopRequested,nearbyTramStop:nearStop&&nearStop.dist<stopRadius?{name:nearStop.stop.name,distance:Math.round(nearStop.dist)}:undefined,cat:this.cat,quality:this.quality,audio:this.audio,evening:this.evening,showLabels:this.showLabels,worldLabels,visitedGuides:[...(this.visitedGuides||[])]});}}
+if(!this.report||t-this.report>120){this.report=t;const p=missions[this.mission];const bestName=this.spatialMap().roadName(this.x,this.z);let hood='',hoodDist=650;for(const pl of this.mapData.places||[]){const d=Math.hypot(pl.x-this.x,pl.z-this.z);if(d<hoodDist){hoodDist=d;hood=pl.name;}}const worldLabels=this.three&&this.showLabels?this.three.projectLabels(this.x,this.z):[];const nearTram=this.nearestTramCar();const nearStop=this.nearestTramStopToPlayer();const gondola=this.nearestGondola();this.onState({...this.explorationState(),activity:this.activityState(),performance:this.three?.performanceStats,x:this.x,z:this.z,yaw:this.yaw,pitch:this.pitch,speed:Math.round(Math.abs(this.speed)*3.6),driving:this.driving,onTram:this.onTram,onGondola:this.onGondola,nearGondola:this.nearGondola(),gondolaDistance:gondola?.distance,gondolaName:this.activeGondola?.name??gondola?.station.name,gondolaSeconds:this.gondolaTime===undefined?undefined:Math.ceil(gondolaTripDuration(this.activeGondola!)-this.gondolaTime),sledding:this.sledding,telescope:this.telescope,telescopeZoom:this.telescopeZoom,third:this.third,mission:this.mission,distance:p?Math.round(Math.hypot(p.x-this.x,p.z-this.z)):0,district:bestName.toLocaleUpperCase('tr'),neighborhood:hood?hood.toLocaleUpperCase('tr'):undefined,message:this.clock<this.messageUntil?this.message:'',calledCar:this.calledHere(),carDistance:Math.hypot(this.x-this.car.x,this.z-this.car.z),carX:this.car.x,carZ:this.car.z,tramDistance:nearTram?nearTram.dist:999,tramAtStop:this.tramAtStop?.name,tramNextStop:this.nextTramStop()||undefined,tramStopRequested:this.tramStopRequested,nearbyTramStop:nearStop&&nearStop.dist<stopRadius?{name:nearStop.stop.name,distance:Math.round(nearStop.dist)}:undefined,cat:this.cat,quality:this.quality,audio:this.audio,evening:this.evening,showLabels:this.showLabels,worldLabels,visitedGuides:[...(this.visitedGuides||[])]});}}
+aimAtMoon(){const horiz=Math.hypot(MOON_DIR[0],MOON_DIR[2]);this.yaw=Math.atan2(MOON_DIR[0],-MOON_DIR[2]);this.actorYaw=this.yaw;this.pitch=MOON_DIR[1]/Math.max(.001,horiz);}
 destroy(){this.disposed=true;cancelAnimationFrame(this.raf);this.cleanup.forEach(fn=>fn());if(document.pointerLockElement===this.canvas)document.exitPointerLock();this.osc?.stop();void this.ctx?.close();this.three?.dispose();this.three=null;}
 }

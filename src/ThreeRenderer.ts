@@ -40,6 +40,7 @@ import { KareKahveCafe, KARE_KAHVE_POI_ID } from './KareKahve';
 import { buildTofasExterior, TofasCockpit } from './TofasCar';
 import { OdunpazariWinterLights } from './OdunpazariWinterLights';
 import { CenterNewYearLights } from './CenterNewYearLights';
+import { NightSkyCelestial } from './NightSkyTelescope';
 import {chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility} from './RenderChunks';
 import type {StaticCell} from './RenderChunks';
 import {sharedSpatial,SpatialGrid} from './Spatial';
@@ -105,6 +106,7 @@ export interface RenderFrameState {
   dt: number;
   quality: number;
   evening?: boolean;
+  telescopeZoom?: number;
   cockpit?: boolean;
   speed?: number;
   fastMoving?: boolean;
@@ -498,6 +500,7 @@ export class ThreeRenderer {
   tofasCockpit: TofasCockpit;
   odunpazariLights: OdunpazariWinterLights | null = null;
   centerNewYearLights: CenterNewYearLights | null = null;
+  nightSky: NightSkyCelestial | null = null;
   eveningFacadeMats: THREE.MeshStandardMaterial[] = [];
   eveningShopMat: THREE.MeshStandardMaterial | null = null;
   jet: THREE.Group;
@@ -533,6 +536,7 @@ export class ThreeRenderer {
   disposables: { dispose(): void }[] = [];
   lastQuality = -1;
   lastEvening = false;
+  lastFov = 58;
   reelsCapture = false;
   staticCells:StaticCell[]=[];
   cullX=Infinity;cullZ=Infinity;cullAt=0;cullRadius=0;
@@ -657,7 +661,7 @@ export class ThreeRenderer {
     this.buildStaticWorld(mapData, missionCoords);
     buildLandmarks(scene,mapData,this.disposables);
     splitInstances(scene);
-    this.staticCells=collectStaticCells(scene,this.skyDome).filter(cell=>cell.object!==this.jet);
+    this.staticCells=collectStaticCells(scene,this.skyDome).filter(cell=>cell.object!==this.jet&&cell.object!==this.nightSky?.skyGroup);
     for(const {object} of this.staticCells) if(object instanceof THREE.Mesh) object.matrixAutoUpdate=false;
     // The playable world is the local OSM scene. A key alone must never
     // replace it with terrain imagery during play.
@@ -916,7 +920,7 @@ export class ThreeRenderer {
     });
     this.disposables.push(geo, mat);
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = -1;
+    mesh.renderOrder = -10;
     return mesh;
   }
 
@@ -1709,6 +1713,7 @@ export class ThreeRenderer {
       this.odunpazariLights = new OdunpazariWinterLights(this.scene, data);
     }
     this.centerNewYearLights = new CenterNewYearLights(this.scene, data);
+    this.nightSky = new NightSkyCelestial(this.scene, data);
 
     // 8. Winter Trees (real OSM trees + riverside & boulevard & park trees)
     this.buildTrees(data);
@@ -3642,8 +3647,19 @@ export class ThreeRenderer {
     this.camera.lookAt(state.target[0], state.target[1], state.target[2]);
     if (this.googleTiles) this.updateGoogle(now,state.playerX,state.playerZ);
 
+    const inTelescope = (state.telescopeZoom || 1) > 1.5;
+    this.snowNearPoints.visible = !inTelescope;
+    this.snowFarPoints.visible = !inTelescope;
+    const targetFov = Math.max(6.5, Math.min(58, 58 / Math.max(1, state.telescopeZoom || 1)));
+    if (Math.abs(targetFov - this.lastFov) > 0.02) {
+      this.lastFov = targetFov;
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+
     // Keep sky dome centered on camera & advance sky cloud drift
     this.skyDome.position.copy(this.camera.position);
+    this.nightSky?.update(this.camera.position, state.clock, Boolean(state.evening), state.telescopeZoom || 1);
     const skyUniforms = (this.skyDome.material as THREE.ShaderMaterial).uniforms;
     skyUniforms.uTime.value = state.clock;
     const evening = Boolean(state.evening);
@@ -3923,6 +3939,7 @@ export class ThreeRenderer {
     this.tofasCockpit.dispose();
     this.odunpazariLights?.dispose();
     this.centerNewYearLights?.dispose();
+    this.nightSky?.dispose();
     for (const group of [...this.activeShopSigns.values(), ...this.activeStreetSigns.values()]) this.disposeSign(group);
     this.activeShopSigns.clear();
     this.activeStreetSigns.clear();
