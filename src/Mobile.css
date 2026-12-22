@@ -1,4 +1,4 @@
-.mobile-menu,.mobile-shortcuts,.mobile-help,.list-back,.winter .city-actions>button.call-tram{display:none}
+.mobile-menu,.mobile-quick-bar,.mobile-shortcuts,.mobile-help,.list-back,.mob-lbl,.winter .city-actions>button.call-tram{display:none}
 /* Use the visible viewport inside the safe area, including while searching. */
 @media (max-width:760px),(max-height:540px),(pointer:coarse){
   .winter.game-shell{
@@ -84,35 +84,46 @@
   .winter .place-links a{display:inline-flex;align-items:center;min-height:44px}
   .winter .guide-actions{grid-template-columns:1fr}
   .winter .exploration-source{flex:none;font-size:10px;padding:8px 14px}
-  .winter .game-title{left:var(--l);top:var(--t);max-width:calc(100% - 125px);padding:0 0 0 7px}
-  .winter .game-title h1{font-size:21px;line-height:24px}
-  .winter .game-title .district{font-size:9px;letter-spacing:.3px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .winter .top-right{right:var(--r);top:var(--t);width:clamp(84px,21vw,118px)}
-  .winter .mobile-menu,.winter .city-actions{position:absolute;top:calc(var(--t) + 50px);left:var(--l);display:flex;z-index:8}
+  .winter .desk-lbl{display:none}
+  .winter .mob-lbl{display:inline}
+  .winter .game-title{left:var(--l);top:var(--t);max-width:calc(100% - 110px);padding:0 0 0 6px}
+  .winter .game-title h1{font-size:19px;line-height:22px}
+  .winter .game-title .district{font-size:9px;letter-spacing:.3px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .winter .top-right{right:var(--r);top:var(--t);width:clamp(80px,20vw,100px)}
+  .winter .mobile-menu,.winter .city-actions{position:absolute;top:calc(var(--t) + 46px);left:var(--l);display:flex;z-index:8}
   .winter .mobile-menu,.winter .city-actions>:is(.call-car,.call-tram){
-    border:1px solid #ffffff63;align-items:center;justify-content:center;min-height:44px;
-    border-radius:12px;padding:6px 10px;font:700 13px system-ui;letter-spacing:0;
+    border:1px solid #ffffff52;align-items:center;justify-content:center;height:38px;min-height:38px;
+    border-radius:12px;padding:0 10px;font:700 12px system-ui;letter-spacing:0;backdrop-filter:blur(8px);
   }
-  .winter .mobile-menu{background:#15394cf5;color:white;width:68px;padding-inline:4px}
-  .winter .city-actions{left:calc(var(--l) + 73px);right:calc(var(--r) + clamp(84px,21vw,118px) + 6px);max-width:270px;flex-direction:row;align-items:stretch;gap:5px}
-  .winter .city-actions>button:is(.call-car,.call-tram){display:flex;flex:1 1 0;min-width:0;padding:4px 2px;font-size:11px;line-height:1.2;white-space:normal;text-align:center;overflow-wrap:anywhere;touch-action:manipulation}
-  .winter .city-actions>button.call-tram{background:#a9370c;color:white;border-color:#ffd2af}
-  .winter .city-actions:empty,.winter.reels-mode .mobile-menu,.winter.modal-open .mobile-menu{display:none}
+  .winter .mobile-menu{background:#15394cf0;color:white;width:auto;padding-inline:11px;white-space:nowrap}
+  .winter .city-actions{left:calc(var(--l) + 78px);right:calc(var(--r) + clamp(80px,20vw,100px) + 8px);max-width:240px;flex-direction:row;align-items:center;gap:6px}
+  .winter .city-actions>button:is(.call-car,.call-tram){display:flex;flex:1 1 0;min-width:0;padding:0 6px;font-size:11px;line-height:1;white-space:nowrap;text-align:center;touch-action:manipulation}
+  .winter .city-actions>button.call-tram{background:#a9370ce8;color:white;border-color:#ffd2af88}
+  .winter .mobile-quick-bar{
+    position:absolute;top:calc(var(--t) + 92px);left:var(--l);display:flex;gap:6px;z-index:8;
+  }
+  .winter .mobile-quick-bar button{
+    width:38px;height:38px;border-radius:12px;border:1px solid #ffffff52;
+    background:#113143d9;color:white;font-size:16px;display:grid;place-items:center;
+    backdrop-filter:blur(8px);touch-action:manipulation;box-shadow:0 3px 10px #0b1b2933;
+  }
+  .winter .mobile-quick-bar button[aria-pressed="true"]{background:#ffc263;color:#142c3c;border-color:#fff2cc}
+  .winter .city-actions:empty,.winter.reels-mode .mobile-menu,.winter.reels-mode .mobile-quick-bar,.winter.modal-open .mobile-menu,.winter.modal-open .mobile-quick-bar,.winter.telescope-active .mobile-quick-bar,.winter.activity-running .mobile-quick-bar{display:none}
   .winter .mobile-controls{
     display:flex;position:absolute;left:var(--l);right:var(--r);bottom:var(--b);
     align-items:flex-end;justify-content:space-between;z-index:10;pointer-events:none;
     user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
   }
-  .winter .dpad{display:flex;flex-direction:column;align-items:center;gap:6px}
-  .winter .dpad>div{display:flex;gap:6px}
-  .winter .mobile-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;align-self:end}
+  .winter .dpad{display:flex;flex-direction:column;align-items:center;gap:7px}
+  .winter .dpad>div{display:flex;gap:7px}
+  .winter .mobile-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;align-self:end}
   .winter .mobile-controls button{
     width:var(--key);height:var(--key);padding:0;border-radius:16px;pointer-events:auto;
-    touch-action:none;border:1px solid #ffffff7a;box-shadow:0 3px 12px #10253933;
-    background:#113143d9;color:white;font:600 22px system-ui;
+    touch-action:none;border:1px solid #ffffff66;box-shadow:0 4px 14px #0a1b2b44;
+    background:#113143db;color:white;font:600 20px system-ui;backdrop-filter:blur(6px);
   }
-  .winter .mobile-actions button{font-size:12px;width:clamp(56px,16vw,78px)}
-  .winter .mobile-actions button:nth-child(2){background:#ffc263;color:#1b3444}
+  .winter .mobile-actions button{font-size:12px;font-weight:700;width:clamp(64px,18vw,82px);height:48px}
+  .winter .mobile-actions button:nth-child(2){background:#ffc263;color:#1b3444;border-color:#ffe7b5}
   .winter .mobile-controls button:active{background:#e16728;color:white;transform:scale(.94)}
   .winter .mission-card{
     left:var(--l);bottom:calc(var(--b) + var(--pad) + 10px);padding:7px 9px;
@@ -163,13 +174,13 @@
   .winter .activity-hud-buttons button{min-height:40px;font-size:10px;letter-spacing:0;color:#ffe7b3}
   .winter .activity-hud.result{width:min(90%,380px)}
   .winter .attribution{bottom:2px;left:var(--l);font-size:8px}
-  /* Keep Netlify's injected badge above the phone safe area and clear of controls. */
-  .winter .mobile-controls{bottom:calc(var(--b) + 54px)}
-  .winter .activity-hud{bottom:calc(var(--b) + var(--pad) + 64px)}
-  .winter .tram-hud{bottom:calc(var(--b) + var(--pad) + 68px)}
-  .winter .speedometer{bottom:calc(var(--b) + var(--pad) + 70px)}
-  .winter .mission-card{bottom:calc(var(--b) + var(--pad) + 66px)}
-  .winter .attribution{bottom:calc(var(--b) + 2px);z-index:11}
+  /* Clean bottom safe-area spacing for Cloudflare Workers mobile layout */
+  .winter .mobile-controls{bottom:calc(var(--b) + 12px)}
+  .winter .activity-hud{bottom:calc(var(--b) + var(--pad) + 22px)}
+  .winter .tram-hud{bottom:calc(var(--b) + var(--pad) + 24px)}
+  .winter .speedometer{bottom:calc(var(--b) + var(--pad) + 24px)}
+  .winter .mission-card{bottom:calc(var(--b) + var(--pad) + 22px)}
+  .winter .attribution{bottom:2px;z-index:11}
 }
 @media (max-height:540px){
   .winter.game-shell{--key:44px;--b:max(12px,env(safe-area-inset-bottom))}
