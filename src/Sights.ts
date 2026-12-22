@@ -29,6 +29,13 @@ export const sights = [
   [7314573,'atlihan','Atlıhan El Sanatları Çarşısı','Odunpazarı',386.6,1343.53,'El sanatları','Han çevresinden Kurşunlu Külliyesi’ne doğru ilerle.'],
   [308879113,'kursunlu','Kurşunlu Külliyesi ve Camii','Odunpazarı',570,1460.65,'Osmanlı mimarisi','Külliyenin merkezindeki kubbe ve minareyi bul. Lületaşı Müzesi de burada.'],
   [-260022,'luletasi','Lületaşı Müzesi','Odunpazarı',494.08,1474.66,'Lületaşı işçiliği','Kurşunlu Külliyesi içindeki müzede Eskişehir’in beyaz taşından yapılan eserler sergileniyor.'],
+  [664703259,'il-halk-kutuphanesi','Eskişehir İl Halk Kütüphanesi','İstiklal · Reşadiye',-291.0,555.4,'Kütüphane','İstiklal Mahallesi Reşadiye Caddesi üzerindeki merkez İl Halk Kütüphanesi.'],
+  [761605589,'anadolu-kutuphane','Anadolu Üniversitesi Kütüphanesi','Yunus Emre Kampüsü',-1714.3,-1658.5,'Üniversite kütüphanesi','Yunus Emre Kampüsü içindeki Anadolu Üniversitesi Merkez Kütüphanesi.'],
+  [275550317,'esogu-kutuphane','ESOGÜ Merkez Kütüphanesi','Meşelik Kampüsü',-2945.6,2811.6,'Üniversite kütüphanesi','Büyükdere Meşelik Kampüsü içindeki Eskişehir Osmangazi Üniversitesi Kütüphanesi.'],
+  [12195203050,'estu-kutuphane','ESTÜ Merkez Kütüphanesi','İki Eylül Kampüsü',1000.0,-4451.0,'Üniversite kütüphanesi','İki Eylül Kampüsü içindeki Eskişehir Teknik Üniversitesi Merkez Kütüphanesi.'],
+  [698348928,'odunpazari-kutuphane','Odunpazarı İlçe Halk Kütüphanesi','Odunpazarı',-2836.5,743.7,'Kütüphane','Odunpazarı İlçe Halk Kütüphanesi; okuma ve araştırma salonlarıyla hizmet veriyor.'],
+  [-260041,'onder-baloglu-kutuphane','Önder Baloğlu Kütüphanesi','Yenibağlar · Akıcı Sk.',-824.5,-1468.6,'Gençlik kütüphanesi','Ceren Özdemir Adalar Gençlik Merkezi bünyesindeki okuma ve çalışma kütüphanesi.'],
+  [726777052,'kucuk-prens-muzesi','Küçük Prens Kitap Müzesi','Tepebaşı',-3614.2,-1592.7,'Kitap müzesi','Dünyanın farklı dillerinden Küçük Prens baskılarının sergilendiği kitap müzesi.'],
 ] as const;
 export const approaches:Record<typeof sights[number][1],readonly [number,number]>={
   kalyon:[-3906.2,1485.3],deney:[-3879.1,1209.3],uzay:[-3881.9,1116.4],
@@ -40,4 +47,7 @@ export const approaches:Record<typeof sights[number][1],readonly [number,number]
   devrim:[-1438.2,177.6],arkeoloji:[-503.7,1219],balmumu:[259.2,1212.7],cam:[217.2,1218.5],
   omm:[272.6,1268.3],kurtulus:[379.6,1285.8],evler:[417,1240.3],atlihan:[404.5,1355.9],
   kursunlu:[552.3,1480.1],luletasi:[494.3,1474.6],
+  'il-halk-kutuphanesi':[-282,555],'anadolu-kutuphane':[-1704,-1658],'esogu-kutuphane':[-2936,2811],
+  'estu-kutuphane':[1008,-4451],'odunpazari-kutuphane':[-2828,743],'onder-baloglu-kutuphane':[-820,-1468],
+  'kucuk-prens-muzesi':[-3606,-1592],
 };

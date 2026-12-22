@@ -219,23 +219,23 @@ function buildSnowAndPark(anisotropy: number) {
     sg.fill();
   }
 
-  // Frosted winter park ground (muted winter grass peeking through snow)
-  pg.fillStyle = '#73826d';
+  // Vibrant winter park turf (rich evergreen grass with light frost dusting so parks stand out)
+  pg.fillStyle = '#3f6c47';
   pg.fillRect(0, 0, size, size);
-  for (let i = 0; i < 5000; i++) {
+  for (let i = 0; i < 6500; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const gcol = 92 + Math.floor(rand() * 38);
-    pg.fillStyle = `rgba(${gcol - 14},${gcol + 6},${gcol - 22},0.55)`;
+    const gcol = 86 + Math.floor(rand() * 44);
+    pg.fillStyle = `rgba(${gcol - 26},${gcol + 22},${gcol - 20},0.62)`;
     pg.fillRect(x, y, 2 + rand() * 3, 2 + rand() * 3);
   }
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 240; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 14 + rand() * 48;
+    const r = 10 + rand() * 32;
     const gr = pg.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, 'rgba(228,238,245,0.68)');
-    gr.addColorStop(1, 'rgba(228,238,245,0)');
+    gr.addColorStop(0, 'rgba(228,240,245,0.34)');
+    gr.addColorStop(1, 'rgba(228,240,245,0)');
     pg.fillStyle = gr;
     pg.beginPath();
     pg.arc(x, y, r, 0, Math.PI * 2);

@@ -897,14 +897,40 @@ export class ThreeRenderer {
     }else groundPatch(west,north,east,south);
     this.disposables.push(groundMat);
 
-    // 2. Winter Parks, Green Areas, Sports Courts & Playgrounds (Kanlıkavak, Sazova, Adalar, neighborhood parks)
+    // 2. Winter Parks, Green Areas, Boulevard Green Verges, Sports Courts & Playgrounds
     const parkB = new GeoBuilder();
     for (const park of data.parks || []) {
-      addHorizontalPoly(parkB, park, 0.008, 18);
+      addHorizontalPoly(parkB, park, 0.012, 18);
+    }
+    // Add subtle green planter verges along wide boulevards & avenues so streets have greenery
+    const vergeSpatial = sharedSpatial(data);
+    const vergeRoads = data.roads.filter(
+      r => !r.bridge && r.width >= 7.2 && ['primary', 'secondary', 'tertiary', 'pedestrian'].includes(r.type) && length(r.points) > 40,
+    ).slice(0, 320);
+    for (const road of vergeRoads) {
+      const len = length(road.points);
+      const off = road.width / 2 + 1.35;
+      for (let d = 10; d < len - 10; d += 26) {
+        const p = sample(road.points, d);
+        const nx = Math.cos(p.yaw), nz = Math.sin(p.yaw);
+        const fx = Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+        for (const side of [-1, 1]) {
+          const cx = p.x + nx * side * off, cz = p.z + nz * side * off;
+          if (vergeSpatial.blockedBuilding(cx, cz, 1.4) || vergeSpatial.inWater(cx, cz, 1.0)) continue;
+          const hw = 0.85, hl = 3.2;
+          addHorizontalPoly(parkB, [
+            [cx - nx * hw - fx * hl, cz - nz * hw - fz * hl],
+            [cx + nx * hw - fx * hl, cz + nz * hw - fz * hl],
+            [cx + nx * hw + fx * hl, cz + nz * hw + fz * hl],
+            [cx - nx * hw + fx * hl, cz - nz * hw + fz * hl],
+            [cx - nx * hw - fx * hl, cz - nz * hw - fz * hl],
+          ], 0.014, 4);
+        }
+      }
     }
     const parkMat = new THREE.MeshStandardMaterial({
       map: this.textures.parkMap,
-      roughness: 0.94,
+      roughness: 0.92,
     });
     this.disposables.push(parkMat);
     this.addMesh(parkB.toGeometry(), parkMat, false, true, true);
@@ -2610,35 +2636,40 @@ export class ThreeRenderer {
     }
 
     // 3. ALL real OSM tree nodes & tree_row lines across the entire map (Kanlıkavak, Sazova, Merkez)
+    const MAX_TREES = 22000;
     for (const [x, z] of data.trees || []) {
-      tryAdd(x, z, 3.2, false, 12000);
+      tryAdd(x, z, 3.2, false, MAX_TREES);
     }
 
-    // 4. Other city parks (Sazova, Adalar, neighborhood parks)
+    // 4. Boulevard, avenue & neighborhood street trees BEFORE woods so streets across all districts stay green!
+    const streetTreeRoads = data.roads
+      .filter(r => !r.bridge && r.width >= 5.5 && length(r.points) > 40 && ['primary', 'secondary', 'tertiary', 'pedestrian', 'residential'].includes(r.type))
+      .sort((a, p) => (p.width - a.width) || (nearHub(a.points[0][0], a.points[0][1]) - nearHub(p.points[0][0], p.points[0][1])))
+      .slice(0, 750);
+    for (const road of streetTreeRoads) {
+      const len = length(road.points);
+      const off = road.width / 2 + 1.85;
+      const step = road.width >= 8 ? 20 : 28;
+      const sides = road.width >= 7.2 ? [-1, 1] : [1];
+      for (let d = 10; d < len - 8; d += step) {
+        const p = sample(road.points, d);
+        for (const side of sides) {
+          tryAdd(p.x + Math.cos(p.yaw) * off * side, p.z + Math.sin(p.yaw) * off * side, 4.4, false, MAX_TREES);
+        }
+      }
+    }
+
+    // 5. Other city parks (Sazova, Adalar, Kentpark, Dede Korkut, neighborhood parks)
     for (const park of otherParks) {
-      fillPoly(park, 10.5, 4.5, false, 200, 12000, 0.24);
+      fillPoly(park, 10.5, 4.5, false, 200, MAX_TREES, 0.24);
     }
 
-    // 5. Real OSM woods / forests / groves (capped per polygon so no single forest starves the city)
+    // 6. Real OSM woods / forests / groves (capped per polygon so no single forest starves the city)
     const sortedWoods = (data.woods || [])
       .slice()
       .sort((a, b) => nearHub(a[0][0], a[0][1]) - nearHub(b[0][0], b[0][1]));
     for (const wood of sortedWoods) {
-      fillPoly(wood, 9.2, 4.2, false, 220, 12000, 0.05);
-    }
-
-    // 6. Boulevard & pedestrian promenade trees across all hubs
-    const boulevards = data.roads
-      .filter(r => r.name && length(r.points) > 45 && !r.bridge)
-      .sort((a, p) => nearHub(a.points[0][0], a.points[0][1]) - nearHub(p.points[0][0], p.points[0][1]))
-      .slice(0, 110);
-    for (const road of boulevards) {
-      const len = length(road.points);
-      const off = road.width / 2 + 1.9;
-      for (let d = 12; d < len; d += 22) {
-        const p = sample(road.points, d);
-        tryAdd(p.x + Math.cos(p.yaw) * off, p.z + Math.sin(p.yaw) * off, 5.0, false, 12000);
-      }
+      fillPoly(wood, 9.2, 4.2, false, 220, MAX_TREES, 0.05);
     }
 
     const dummy = new THREE.Object3D();
@@ -2650,7 +2681,7 @@ export class ThreeRenderer {
       const crownLowerGeo = new THREE.ConeGeometry(1.85, 3.3, 8);
       const crownUpperGeo = new THREE.ConeGeometry(1.32, 2.7, 8);
       const snowCapGeo = new THREE.ConeGeometry(1.36, 1.75, 8);
-      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2d4637, roughness: 0.9 });
+      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x255b39, roughness: 0.88 });
       const snowCrownMat = new THREE.MeshStandardMaterial({ color: 0xedf4fa, roughness: 0.86 });
 
       const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pines.length);
