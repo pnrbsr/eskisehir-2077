@@ -34,6 +34,13 @@ export const landmarks=[
   {id:'espark',name:'Espark AVM',lat:39.7821019,lon:30.5108597},
   {id:'kentpark-ada',name:'Kentpark · a.d.a',...geographic(...ada.approach)},
   {id:'stadyum',name:'Sazova · Eskişehirspor Stadyumu',...geographic(...stadyum.approach)},
+  {id:'hava-sehitligi',name:'Vişnelik · Hava Şehitliği (1921)',lat:39.7674,lon:30.5131},
+  {id:'akarbasi',name:'Akarbaşı Mahallesi',...geographic(96.1,1222)},
+  {id:'sumer-kizilevler',name:'Sümer · Kızılevler',lat:39.759633,lon:30.485955},
+  {id:'anadolu-hastanesi',name:'Akarbaşı · Anadolu Hastanesi',...geographic(-446,991)},
+  {id:'yunus-emre-hastanesi',name:'Uluönder · Yunus Emre Devlet Hastanesi',...geographic(-2618,-1041)},
+  {id:'esogu-tip',name:'Meşelik · ESOGÜ Tıp Hastanesi',...geographic(-2448,2750)},
+  {id:'sehir-hastanesi',name:'71 Evler · Eskişehir Şehir Hastanesi',...geographic(6506,3162)},
 ] as const;
 export function project(lat:number,lon:number):P{return [(lon-origin.lon)*111320*Math.cos(origin.lat*Math.PI/180),(origin.lat-lat)*111320]}
 export function geographic(x:number,z:number){return {lat:origin.lat-z/111320,lon:origin.lon+x/(111320*Math.cos(origin.lat*Math.PI/180))}}

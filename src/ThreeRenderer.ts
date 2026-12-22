@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {buildLandmarks} from './CityLandmarks';
+import {buildCivicLandmarks} from './CityCivicLandmarks';
 import {gondolaPose,gondolaStations} from './Gondola';
 import type {GondolaStation} from './Gondola';
 import {terrainSampler} from './Terrain';
@@ -655,6 +656,7 @@ export class ThreeRenderer {
     // Build entire static Eskişehir world
     this.buildStaticWorld(mapData, missionCoords);
     buildLandmarks(scene,mapData,this.disposables);
+    buildCivicLandmarks(scene,mapData,this.disposables);
     splitInstances(scene);
     this.staticCells=collectStaticCells(scene,this.skyDome).filter(cell=>cell.object!==this.jet&&cell.object!==this.nightSky?.skyGroup);
     for(const {object} of this.staticCells) if(object instanceof THREE.Mesh) object.matrixAutoUpdate=false;

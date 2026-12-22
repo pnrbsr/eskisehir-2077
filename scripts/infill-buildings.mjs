@@ -101,7 +101,7 @@ export function generateInfillBuildings(map) {
   }
 
   const [minX, minZ, maxX, maxZ] = map.bounds;
-  const INFILL_ROADS = new Set(['residential', 'living_street', 'tertiary', 'unclassified']);
+  const INFILL_ROADS = new Set(['residential', 'living_street', 'tertiary', 'unclassified', 'secondary']);
   const added = [];
   let nextId = -80000001;
 
@@ -116,7 +116,18 @@ export function generateInfillBuildings(map) {
       const nx = -dz;
       const nz = dx;
 
-      const step = 24;
+      // Phase 1 high-density urban core (Merkez, Odunpazarı, Akarbaşı, Vişnelik, Sümer / Kızılevler)
+      const midX = (a[0] + b[0]) * 0.5;
+      const midZ = (a[1] + b[1]) * 0.5;
+      const distMid = Math.hypot(midX, midZ);
+      const inPhase1Priority =
+        distMid < 2400 ||
+        (midX > -3400 && midX < -1700 && midZ > 900 && midZ < 2450);
+
+      // Only infill along secondary boulevards inside priority central districts
+      if (road.type === 'secondary' && !inPhase1Priority) continue;
+
+      const step = inPhase1Priority ? 16 : 24;
       const count = Math.floor((len - 8) / step);
       for (let k = 0; k <= count; k++) {
         const along = 8 + k * step + (rand() - 0.5) * 2.5;
@@ -148,7 +159,8 @@ export function generateInfillBuildings(map) {
 
           // Skip if an existing OSM or infill building is already nearby
           const nearB = bGrid.query(cx, cz, checkR + 2.5);
-          if (nearB.some(ob => boxesOverlap(bnd, ob, 3.8))) continue;
+          const padB = inPhase1Priority ? 2.4 : 3.8;
+          if (nearB.some(ob => boxesOverlap(bnd, ob, padB))) continue;
 
           // Skip if too close to ANY road (guarantees zero blocked roads!)
           const nearR = rGrid.query(cx, cz, checkR + 6);
