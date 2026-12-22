@@ -61,6 +61,7 @@ export interface RenderCar {
   yaw: number;
   color: V3;
   player: boolean;
+  model?: 'modern' | 'navy' | 'white' | 'tofas';
   spin: number;
   braking?: boolean;
   steering?: number;
@@ -3038,7 +3039,7 @@ export class ThreeRenderer {
     const existing = this.carPool.get(car.id);
     if (existing) return existing;
 
-    if (car.player) {
+    if (car.player && car.model === 'tofas') {
       const tofas = buildTofasExterior();
       this.disposables.push(...tofas.disposables);
       const shadow = this.createContactShadow(2.7, 5.1);
@@ -3736,7 +3737,7 @@ export class ThreeRenderer {
         if(car.player && w.position.z<0)w.rotation.y+=(-(car.steering||0)*.34-w.rotation.y)*(1-Math.exp(-12*state.dt));
       }
     }
-    if (playerCar) {
+    if (playerCar && playerCar.model === 'tofas') {
       this.tofasCockpit.update(
         Boolean(state.cockpit),
         playerCar.x,
