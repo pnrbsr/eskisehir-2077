@@ -63,4 +63,14 @@ export default defineConfig({
   // Never inherit a parent monorepo's allow list or PostCSS configuration.
   server: { fs: { strict: true, allow: [root] } },
   css: { postcss: { plugins: [] } },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three'],
+          react: ['react', 'react-dom'],
+        },
+      },
+    },
+  },
 })

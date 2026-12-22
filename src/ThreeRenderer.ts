@@ -535,6 +535,10 @@ export class ThreeRenderer {
   private readonly snowClock={value:0};
   waterMaterial: THREE.MeshPhysicalMaterial;
   disposables: { dispose(): void }[] = [];
+  private readonly labelScratchVec = new THREE.Vector3();
+  private npcSimpleBodyGeo: THREE.BoxGeometry | null = null;
+  private npcSimpleCabGeo: THREE.BoxGeometry | null = null;
+  private npcSimpleGlassMat: THREE.MeshLambertMaterial | null = null;
   lastQuality = -1;
   lastEvening = false;
   lastFov = 58;
@@ -2571,7 +2575,7 @@ export class ThreeRenderer {
     candidates.sort((a, b) => b.priority - a.priority);
 
     const out: ProjectedLabel[] = [];
-    const vec = new THREE.Vector3();
+    const vec = this.labelScratchVec;
     for (const c of candidates) {
       if (out.length >= 11) break;
       vec.set(c.wx, c.wy+this.terrainHeight(c.wx,c.wz), c.wz);
@@ -3098,7 +3102,13 @@ export class ThreeRenderer {
     const shadow = this.createContactShadow(3.1, 5.4);
     root.add(shadow);
     let lod:THREE.LOD|undefined;
-    if(!car.player){const detailed=new THREE.Group();while(root.children.length)detailed.add(root.children[0]);const simple=new THREE.Group(),bodyGeo=new THREE.BoxGeometry(2.2,.7,4.4),cabGeo=new THREE.BoxGeometry(1.8,.55,2.2),bodyMat=new THREE.MeshLambertMaterial({color:new THREE.Color(...car.color)}),glassMat=new THREE.MeshLambertMaterial({color:0x233c4a});const body=new THREE.Mesh(bodyGeo,bodyMat),cab=new THREE.Mesh(cabGeo,glassMat);body.position.y=.7;cab.position.set(0,1.27,.1);simple.add(body,cab);lod=new THREE.LOD();lod.addLevel(detailed,0);lod.addLevel(simple,110);root.add(lod);this.disposables.push(bodyGeo,cabGeo,bodyMat,glassMat);}
+    if(!car.player){
+      const detailed=new THREE.Group();while(root.children.length)detailed.add(root.children[0]);
+      if(!this.npcSimpleBodyGeo){this.npcSimpleBodyGeo=new THREE.BoxGeometry(2.2,.7,4.4);this.npcSimpleCabGeo=new THREE.BoxGeometry(1.8,.55,2.2);this.npcSimpleGlassMat=new THREE.MeshLambertMaterial({color:0x233c4a});this.disposables.push(this.npcSimpleBodyGeo,this.npcSimpleCabGeo,this.npcSimpleGlassMat);}
+      const simple=new THREE.Group(),bodyMat=new THREE.MeshLambertMaterial({color:new THREE.Color(...car.color)});
+      const body=new THREE.Mesh(this.npcSimpleBodyGeo,bodyMat),cab=new THREE.Mesh(this.npcSimpleCabGeo!,this.npcSimpleGlassMat!);
+      body.position.y=.7;cab.position.set(0,1.27,.1);simple.add(body,cab);lod=new THREE.LOD();lod.addLevel(detailed,0);lod.addLevel(simple,110);root.add(lod);this.disposables.push(bodyMat);
+    }
     this.scene.add(root);
 
     const inst:CarInstance = { root, wheels, shadow, lod, brake };
@@ -3659,7 +3669,8 @@ export class ThreeRenderer {
     if (evening !== this.lastEvening) {
       this.lastEvening = evening;
       skyUniforms.uEvening.value = evening ? 1.0 : 0.0;
-      this.scene.background = new THREE.Color(evening ? 0x162033 : 0xcbdde9);
+      if (this.scene.background instanceof THREE.Color) this.scene.background.setHex(evening ? 0x162033 : 0xcbdde9);
+      else this.scene.background = new THREE.Color(evening ? 0x162033 : 0xcbdde9);
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.setHex(evening ? 0x182336 : 0xd2e1ee);
       }

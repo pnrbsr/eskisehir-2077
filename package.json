@@ -16,7 +16,8 @@
     "download:province": "node --use-env-proxy scripts/download-province.mjs",
     "import:province": "node scripts/import-province.mjs --write",
     "check:game": "node scripts/check-game.cjs",
-    "check:performance": "node scripts/check-performance.cjs"
+    "check:performance": "node scripts/check-performance.cjs",
+    "check:drive": "node scripts/test-drive-audit.cjs"
   },
   "dependencies": {
     "@types/three": "^0.187.0",

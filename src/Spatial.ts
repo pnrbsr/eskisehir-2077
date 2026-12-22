@@ -13,10 +13,12 @@ export type RoadSegment={a:P;b:P;road:Path};
 type Segment={a:P;b:P;width:number};
 function bounds(points:P[]):Bounds{let x=Infinity,z=Infinity,xx=-Infinity,zz=-Infinity;for(const p of points){x=Math.min(x,p[0]);z=Math.min(z,p[1]);xx=Math.max(xx,p[0]);zz=Math.max(zz,p[1]);}return [x,z,xx,zz];}
 function segmentBounds(s:Segment):Bounds{const r=s.width/2+.5;return [Math.min(s.a[0],s.b[0])-r,Math.min(s.a[1],s.b[1])-r,Math.max(s.a[0],s.b[0])+r,Math.max(s.a[1],s.b[1])+r];}
+const DRIVABLE_ROAD_TYPES=new Set(['primary','secondary','tertiary','residential','unclassified','living_street','service','primary_link','secondary_link','tertiary_link']);
 export class WorldSpatial{
   readonly monument:POI|undefined;
   readonly aliMemorial:POI|undefined;
   private readonly bridges:SpatialGrid<RoadSegment>;
+  private readonly drivableRoads:SpatialGrid<RoadSegment>;
   buildings:SpatialGrid<Building>;roads:SpatialGrid<RoadSegment>;rivers:SpatialGrid<Segment>;waterEdges:SpatialGrid<Segment>;waters:SpatialGrid<P[]>;waterIslands:SpatialGrid<P[]>;places:SpatialGrid<POI>;
   constructor(readonly data:MapData){this.buildings=new SpatialGrid(data.buildings,b=>b.bounds);const roads:RoadSegment[]=[],rivers:Segment[]=[],waterEdges:Segment[]=[];
     this.monument=data.pois?.find(p=>p.id===6723756864);
@@ -27,11 +29,15 @@ export class WorldSpatial{
     const roadBounds=(s:RoadSegment)=>segmentBounds({a:s.a,b:s.b,width:s.road.width+4});
     this.roads=new SpatialGrid(roads,roadBounds);
     this.bridges=new SpatialGrid(roads.filter(s=>s.road.bridge),roadBounds);
+    this.drivableRoads=new SpatialGrid(roads.filter(s=>DRIVABLE_ROAD_TYPES.has(s.road.type)&&s.road.width>=3.4),roadBounds);
     this.rivers=new SpatialGrid(rivers,segmentBounds);this.waterEdges=new SpatialGrid(waterEdges,segmentBounds);this.waters=new SpatialGrid(data.waters,bounds);this.waterIslands=new SpatialGrid(data.waterIslands??[],bounds);this.places=new SpatialGrid(data.pois,p=>[p.x,p.z,p.x,p.z]);}
 blockedBuilding(x:number,z:number,r:number,minHeight=0){const {monument,aliMemorial}=this;if(aliMemorial&&minHeight<3&&Math.hypot(x-aliMemorial.x,z-aliMemorial.z)<1+r)return true;if(monument&&minHeight<10&&Math.hypot(x-monument.x,z-monument.z)<4.4+r)return true;for(const b of this.buildings.query(x,z,r)){if(b.height<=minHeight)continue;if(x<b.bounds[0]-r||x>b.bounds[2]+r||z<b.bounds[1]-r||z>b.bounds[3]+r)continue;if(inside([x,z],b.points)||nearPath([x,z],b.points)<r)return true;}return false;}
-staticCollides(x:number,z:number,r:number){const b=this.data.bounds;if(x<b[0]+2||x>b[2]-2||z<b[1]+2||z>b[3]-2)return true;if(this.blockedBuilding(x,z,r))return true;const index=this;
-if(index.bridgeAt(x,z,r))return false;
-return index.inWater(x,z,r);
+onDrivableRoad(x:number,z:number){return this.drivableRoads.query(x,z,2.4).some(s=>segmentDistance([x,z],s.a,s.b)<Math.min(2.15,s.road.width*.44));}
+staticCollides(x:number,z:number,r:number){const b=this.data.bounds;if(x<b[0]+2||x>b[2]-2||z<b[1]+2||z>b[3]-2)return true;
+if(this.onDrivableRoad(x,z))return false;
+if(this.blockedBuilding(x,z,r))return true;
+if(this.bridgeAt(x,z,r))return false;
+return this.inWater(x,z,r);
 }
 inWater(x:number,z:number,r:number){
 const onIsland=this.waterIslands.query(x,z).some(poly=>inside([x,z],poly));

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdir, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
 import {validateMap} from '../src/MapData.ts';
+import {generateInfillBuildings} from './infill-buildings.mjs';
 
 const publicDir = new URL('../public/', import.meta.url);
 const output = new URL('map-pack/', publicDir);
@@ -16,8 +17,10 @@ const buildings=source.buildings.map(building=>{
   return enriched??building;
 });
 const added=[...pilotBuildings.values()];
-const map = validateMap({...source,buildings:[...buildings,...added],terrain:detail.terrain,
+const baseMap = validateMap({...source,buildings:[...buildings,...added],terrain:detail.terrain,
   source:source.source+(detail.baseDownloaded===source.downloaded&&detail.buildings.length?' · Overture Maps':'')+' · Copernicus DEM'});
+const infill = generateInfillBuildings(baseMap);
+const map = validateMap({...baseMap,buildings:[...baseMap.buildings,...infill]});
 const tileSize = 1024;
 const layers = {};
 const metadata = {};
