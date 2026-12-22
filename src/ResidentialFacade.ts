@@ -6,9 +6,10 @@ type FacadeBatch={quad:(a:Vertex,b:Vertex,c:Vertex,d:Vertex,n:Vertex,ua:P,ub:P,u
 export const residentialTiles={plaster:0,timber:1,window:2,door:3,apartment:4,base:5} as const;
 
 export function residentialStyle(x:number,z:number,kind:string,height:number,area:number,span:number){
-  const center=x>=-1800&&x<=930&&z>=-1560&&z<=1660;
-  const sumer=x>=-3240&&x<-1800&&z>=35&&z<=1690;
-  if((!center&&!sumer)||height<3.8||area>770||span>48)return;
+  const center=x>=-1800&&x<=930&&z>=-1560&&z<=1720;
+  const sumer=x>=-3320&&x<-1800&&z>=35&&z<=2180;
+  const westPhase2=x>=-5550&&x<-1800&&z>=-2150&&z<=520;
+  if((!center&&!sumer&&!westPhase2)||height<3.8||area>770||span>48)return;
   const residential=['yes','house','detached','semidetached_house','bungalow','terrace','apartments','residential'];
   if(!residential.includes(kind))return;
   if(kind!=='apartments'&&height<=11&&area<=230&&span<=27)return 'house';

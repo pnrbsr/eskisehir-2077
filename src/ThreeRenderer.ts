@@ -1385,10 +1385,34 @@ export class ThreeRenderer {
       }
       buildingRingsByBounds.set(boundsKey,building);
       const style = Math.abs(building.id) % facadeBuilders.length;
-      const fb = facadeBuilders[style];
-      const tint = buildingTint(building.tags['building:facade:colour']||building.tags['building:colour']||building.tags['building:facade:color'], building.id,building.tags['building:facade:material']||building.tags['building:material']||'');
       const cx = (building.bounds[0] + building.bounds[2]) / 2;
       const cz = (building.bounds[1] + building.bounds[3]) / 2;
+      const isHospitalBld =
+        building.tags.amenity === 'hospital' ||
+        building.tags.building === 'hospital' ||
+        (Math.hypot(cx + 592, cz - 391) < 58) ||
+        (Math.hypot(cx + 456, cz - 991) < 58) ||
+        (Math.hypot(cx + 1665, cz - 1532) < 62) ||
+        (Math.hypot(cx + 2059, cz + 981) < 68) ||
+        (Math.hypot(cx + 2629, cz + 1041) < 88) ||
+        (Math.hypot(cx + 2460, cz - 2750) < 110) ||
+        (Math.hypot(cx + 4135, cz + 1532) < 65) ||
+        (Math.hypot(cx - 6518, cz - 3162) < 130);
+      const isKizilevlerZone = Math.hypot(cx + 2835.7, cz - 1844.2) < 340;
+      const isAkarbasiZone = cx > -350 && cx < 550 && cz > 920 && cz < 1620;
+      const isAnadoluCampus = cx > -2450 && cx < -1250 && cz > -2150 && cz < -1300;
+      const fb = isHospitalBld ? facadeBuilders[0] : facadeBuilders[style];
+      let tint: V3 = buildingTint(building.tags['building:facade:colour']||building.tags['building:colour']||building.tags['building:facade:color'], building.id,building.tags['building:facade:material']||building.tags['building:material']||'');
+      if (isHospitalBld) {
+        tint = [0.92, 0.96, 1.0];
+      } else if (isKizilevlerZone) {
+        tint = Math.abs(building.id) % 2 === 0 ? [0.76, 0.34, 0.25] : [0.82, 0.40, 0.29];
+      } else if (isAkarbasiZone && !building.tags['building:colour']) {
+        const akPalette: V3[] = [[0.92, 0.85, 0.74], [0.88, 0.78, 0.66], [0.85, 0.68, 0.56], [0.93, 0.89, 0.82]];
+        tint = akPalette[Math.abs(building.id) % akPalette.length];
+      } else if (isAnadoluCampus && !building.tags['building:colour']) {
+        tint = Math.abs(building.id) % 2 === 0 ? [0.91, 0.88, 0.82] : [0.84, 0.88, 0.93];
+      }
       const distCenter = distHub(cx, cz);
       const retail = h >= 3 && (shopBuildingIds.has(building.id)||!!building.tags.shop||retailAmenityTypes.has(building.tags.amenity||''));
 
@@ -1421,8 +1445,8 @@ export class ThreeRenderer {
       }
       const smallMappedHouse=kind==='yes'&&building.levels<=2&&Math.abs(footprintArea)<150&&span<24&&distCenter>220;
       const explicitPitched=['gabled','hipped','pyramidal','half-hipped','crosspitched','gambrel','mansard','round','onion','cone','dome','skillion'].includes(roofShape);
-      const inferredPitched=!roofShape&&(residential==='house'||houseLike||smallMappedHouse);
-      const usePitchedRoof = h < 26 && span < 42 && span > 4 && inside([meanX, meanZ], ringPts)&&(explicitPitched||inferredPitched);
+      const inferredPitched=!roofShape&&(residential==='house'||houseLike||smallMappedHouse||isKizilevlerZone);
+      const usePitchedRoof = !isHospitalBld && h < 26 && span < 42 && span > 4 && inside([meanX, meanZ], ringPts)&&(explicitPitched||inferredPitched);
       const taggedRoofHeight=parseFloat(building.tags['roof:height']||'');
       const roofPeak = h + (Number.isFinite(taggedRoofHeight)&&taggedRoofHeight>0?Math.min(8,taggedRoofHeight):Math.min(2.6, Math.max(1.1, span * 0.085)));
 
