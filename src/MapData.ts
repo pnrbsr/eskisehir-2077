@@ -320,7 +320,7 @@ if(buildings.some(b=>b.id===207891035)){
     const type=types.get(id);
     if(!type||pois.some(p=>p.id===id))continue;
     if(x<data.bounds[0]||z<data.bounds[1]||x>data.bounds[2]||z>data.bounds[3])continue;
-    pois.push({id,name,x,z,type,tags:{source:'Eski?ehir 2077 ? ?ehir rehberi',fixme:'Yakla??k konum'}});
+    pois.push({id,name,x,z,type,tags:{source:'Eskişehir 2077 · şehir rehberi',fixme:'Yaklaşık konum'}});
   }
 }
 const rivers=data.rivers.filter(r=>isSurfaceWaterway(r.tags??{})).map(river=>

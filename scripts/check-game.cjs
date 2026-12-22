@@ -143,6 +143,34 @@ if(process.argv.includes('--pilot')){
   assert.equal(sled.jumpV,0);
   sled.action('k');
   assert(!sled.sledding);
+  Object.assign(sled,{mapData:{},bikeTurn:0,third:true,yaw:0});
+  sled.keys.clear();
+  sled.action('y');
+  assert(sled.cycling&&!sled.third);
+  sled.keys.add('w');
+  for(let i=0;i<180;i++)sled.update(1/60);
+  const cruising=sled.speed;
+  assert(cruising>4&&cruising<11);
+  sled.keys.clear();
+  sled.keys.add('d');
+  for(let i=0;i<20;i++)sled.update(1/60);
+  assert(sled.speed<cruising&&sled.speed>0&&sled.yaw>0);
+  sled.keys.clear();
+  sled.keys.add(' ');
+  sled.action(' ');
+  for(let i=0;i<120;i++)sled.update(1/60);
+  assert.equal(sled.speed,0);
+  assert.equal(sled.jumpV,0);
+  sled.keys.clear();
+  sled.keys.add('w');
+  sled.collides=()=>true;
+  sled.update(.05);
+  assert.equal(sled.speed,0);
+  sled.action('y');
+  assert(!sled.cycling&&sled.third);
+  const bars=load('Bicycle').bicycleCockpit();
+  assert(bars.root.children.length>10);
+  bars.dispose();
 }
 {
   const map=JSON.parse(fs.readFileSync(path.join(__dirname,'../public/eskisehir-osm.json'),'utf8'));

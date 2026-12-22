@@ -1,6 +1,6 @@
 import {segmentDistance,measurePath} from './MapData';
 import type {MapData,P,Path} from './MapData';
-import {sharedSpatial,SpatialGrid} from './Spatial';
+import {sharedSpatial} from './Spatial';
 import type {WorldSpatial} from './Spatial';
 
 const vehicle = new Set(['primary','secondary','tertiary','unclassified','residential','service','living_street','trunk','road']);
@@ -25,8 +25,7 @@ export function crossingStripes(road:Path,world:WorldSpatial){
 // A stop node often describes a point on the rail, not the shelter footprint.
 export function tramShelters(data:MapData){
   const world=sharedSpatial(data);
-  const segments=data.trams.flatMap(t=>t.points.slice(1).map((b,i)=>({a:t.points[i],b})));
-  const tracks=new SpatialGrid(segments,({a,b})=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]);
+  const tracks=world.tracks;
   const placed:{x:number;z:number;yaw:number;name:string}[]=[];
   for(const stop of data.stops??[]){
     let best=20, yaw=0, cx=0, cz=0;

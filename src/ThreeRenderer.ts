@@ -1,3 +1,7 @@
+import {tramWires} from './TramWires';
+import {FrontageDetails,type Front} from './FrontageDetails';
+import {winterTrees} from './WinterTrees';
+import {bicycleCockpit} from './Bicycle';
 import {FrameBudget,pixelRatio} from './FrameBudget';
 import {crossingStripes,tramShelters} from './StreetDetails';
 import * as THREE from 'three';
@@ -113,6 +117,7 @@ export interface RenderFrameState {
   evening?: boolean;
   telescopeZoom?: number;
   cockpit?: boolean;
+  bikeTurn?:number;
   speed?: number;
   fastMoving?: boolean;
   cars: RenderCar[];
@@ -532,8 +537,12 @@ export class ThreeRenderer {
   disposables: { dispose(): void }[] = [];
   private readonly labelScratchVec = new THREE.Vector3();
   lastQuality = -1;
-  lastEvening = false;
-  lastFov = 58;
+  lastEvening?:boolean;
+  private fronts:Front[]=[];
+  private fittings:FrontageDetails;
+  private lastShade=-Infinity;
+  lastFov = 64;
+  private bars?:ReturnType<typeof bicycleCockpit>;
   reelsCapture = false;
   staticCells:StaticCell[]=[];
   cullX=Infinity;cullZ=Infinity;cullAt=0;cullRadius=0;
@@ -572,7 +581,7 @@ export class ThreeRenderer {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = false;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer = renderer;
 
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -620,17 +629,17 @@ export class ThreeRenderer {
     scene.add(this.skyDome);
 
     // Hemisphere + directional winter afternoon sun with soft shadow map
-    const hemi = new THREE.HemisphereLight(0xc2dbf0, 0x6f7782, 0.85);
+    const hemi = new THREE.HemisphereLight(0xbfd5ef, 0x6f7782, 0.85);
     scene.add(hemi);
     this.hemi = hemi;
 
-    const sun = new THREE.DirectionalLight(0xfff0d9, 2.35);
+    const sun = new THREE.DirectionalLight(0xffe6c4, 2.35);
     sun.position.set(-100, 112, 62);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 10;
     sun.shadow.camera.far = 340;
-    const d = 96;
+    const d = 55;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
@@ -662,6 +671,9 @@ export class ThreeRenderer {
     splitInstances(scene);
     this.staticCells=collectStaticCells(scene,this.skyDome).filter(cell=>cell.object!==this.jet&&cell.object!==this.nightSky?.skyGroup);
     for(const {object} of this.staticCells) if(object instanceof THREE.Mesh) object.matrixAutoUpdate=false;
+    this.fittings=new FrontageDetails(scene,this.fronts,mobile?950:2400);
+    this.fronts=[];
+    this.disposables.push(this.fittings);
     // The playable world is the local OSM scene. A key alone must never
     // replace it with terrain imagery during play.
     if (import.meta.env.DEV && new URLSearchParams(location.search).get('preview') === 'google3d'
@@ -1121,6 +1133,7 @@ export class ThreeRenderer {
 
     // 4. Roads, Raised Sidewalks with Curbs, Cobblestone Plazas & Bridges
     const asphaltB = new GeoBuilder();
+    const localAsphaltB = new GeoBuilder();
     const threeLaneAsphaltB = new GeoBuilder();
     const cyclewayB = new GeoBuilder();
     const pavingB = new GeoBuilder();
@@ -1185,7 +1198,9 @@ export class ThreeRenderer {
         }
       } else {
         const threeLane=road.tags.oneway==='yes'&&road.tags.lanes==='3';
-        addFittedRibbon(threeLane?threeLaneAsphaltB:asphaltB, line, road.width, 0, baseY + 0.022, 1, 12);
+        const unmarked=road.tags.lanes==='1'||road.tags['lane_markings']==='no'||
+          (!road.tags.lanes&&['residential','living_street','service','track'].includes(road.type));
+        addFittedRibbon(unmarked?localAsphaltB:threeLane?threeLaneAsphaltB:asphaltB, line, road.width, 0, baseY + 0.022, 1, 12);
       }
 
       if (road.bridge) {
@@ -1253,6 +1268,12 @@ export class ThreeRenderer {
     });
     this.disposables.push(asphaltMat, pavingMat, sidewalkMat, curbMat);
     this.addMesh(asphaltB.toGeometry(), asphaltMat, false, true, true);
+    if(localAsphaltB.pos.length){
+      const localMat=asphaltMat.clone();
+      localMat.map=this.textures.localAsphaltMap;
+      this.disposables.push(localMat);
+      this.addMesh(localAsphaltB.toGeometry(),localMat,false,true,true);
+    }
     if(threeLaneAsphaltB.pos.length){
       const threeLaneMat=asphaltMat.clone();
       threeLaneMat.map=this.textures.threeLaneAsphaltMap;
@@ -1309,6 +1330,8 @@ export class ThreeRenderer {
     this.disposables.push(ballastMat, railMat);
     this.addMesh(ballastB.toGeometry(), ballastMat, false, true, true);
     this.addMesh(railB.toGeometry(), railMat, false, true, true);
+    const wires=tramWires(data,this.terrainHeight);
+    this.addInstancedBoxes(wires,ironMat,false,false);
 
     // 6. Eskişehir Buildings (4 PBR Facade Styles + Commercial Ground Floors + 3D Balconies + Sloped Terracotta Roofs)
     // Detect Masal Şatosu in Sazova Park so we replace its flat OSM box with a dedicated 3D fairy-tale castle!
@@ -1413,7 +1436,12 @@ export class ThreeRenderer {
         tint = Math.abs(building.id) % 2 === 0 ? [0.91, 0.88, 0.82] : [0.84, 0.88, 0.93];
       }
       const distCenter = distHub(cx, cz);
-      const retail = h >= 3 && (shopBuildingIds.has(building.id)||!!building.tags.shop||retailAmenityTypes.has(building.tags.amenity||''));
+      // Use unbranded glazing for mixed-use frontages in the central shopping district.
+      const mixedUse=distCenter<420&&h>=8&&!building.tags.amenity&&
+        ['yes','apartments','commercial','retail'].includes(building.tags.building)&&
+        roadIndex.query(cx,cz,22).some(({a,b,road})=>!road.bridge&&
+          ['pedestrian','secondary','primary'].includes(road.type)&&segmentDistance([cx,cz],a,b)<road.width/2+15);
+      const retail = h >= 3 && (mixedUse||shopBuildingIds.has(building.id)||!!building.tags.shop||retailAmenityTypes.has(building.tags.amenity||''));
 
       // Centroid for sloped hip roof
       const ringPts = outline.slice(0, -1);
@@ -1459,7 +1487,23 @@ export class ThreeRenderer {
         const nx = dz;
         const nz = -dx;
         const uRepeat = Math.max(0.25, Math.round(len / 3.2) * 0.5);
-        const hasShopGround=retail&&i===frontage;
+        // A corner building can have shop windows on two streets.
+        let commercialEdge=false;
+        if(!industrial&&h>=5.7&&len>=4&&len<65&&distCenter<520&&!building.tags.amenity){
+          const mx=(a[0]+p[0])/2,mz=(a[1]+p[1])/2;
+          commercialEdge=roadIndex.query(mx,mz,16).some(({road,a:u,b:v})=>{
+            if(road.bridge||!['primary','secondary','pedestrian'].includes(road.type))return false;
+            const vx=v[0]-u[0],vz=v[1]-u[1],size=vx*vx+vz*vz;
+            if(size<.1||Math.abs(vx*dx+vz*dz)<Math.sqrt(size)*.79)return false;
+            const t=Math.max(0,Math.min(1,((mx-u[0])*vx+(mz-u[1])*vz)/size));
+            const rx=u[0]+vx*t-mx,rz=u[1]+vz*t-mz;
+            return rx*nx+rz*nz>1&&Math.hypot(rx,rz)<road.width/2+9;
+          });
+        }
+        const hasShopGround=retail&&i===frontage||commercialEdge;
+        if((i===frontage||commercialEdge)&&len>3&&len<65&&h>3.1&&!industrial){
+          this.fronts.push({a,b:p,height:h,base:fb.elevation,shop:hasShopGround,id:building.id,house:residential==='house'});
+        }
         const shopHeight=Math.min(3.1,h);
         const wallStartY=hasShopGround?shopHeight:0;
 
@@ -2540,13 +2584,13 @@ export class ThreeRenderer {
     return out;
   }
 
-  private addInstancedBoxes(matrices: THREE.Matrix4[], mat: THREE.Material, castShadow: boolean) {
+  private addInstancedBoxes(matrices: THREE.Matrix4[], mat: THREE.Material, castShadow: boolean, followTerrain=true) {
     if (!matrices.length) return;
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
     for (let i = 0; i < matrices.length; i++) {
       const matrix=matrices[i];
-      matrix.elements[13]+=this.terrainHeight(matrix.elements[12],matrix.elements[14]);
+      if(followTerrain)matrix.elements[13]+=this.terrainHeight(matrix.elements[12],matrix.elements[14]);
       inst.setMatrixAt(i,matrix);
     }
     inst.instanceMatrix.needsUpdate = true;
@@ -2564,12 +2608,13 @@ export class ThreeRenderer {
     const kanlikavak = project(39.7693, 30.4958);
     const nearHub=landmarkDistance();
     const hash = (x: number, z: number) => ((Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 43758.5453) % 1);
+    const world=sharedSpatial(data);
     const totalCount = () => pines.length + poplars.length;
 
     const tryAdd = (x: number, z: number, cellSize = 4.2, preferPoplar = false, maxTotal = 8000): boolean => {
       if (totalCount() >= maxTotal) return false;
       const cell = `${Math.round(x / cellSize)},${Math.round(z / cellSize)}`;
-      if (seen.has(cell)) return false;
+      if (seen.has(cell)||world.nearRail(x,z,2.9)) return false;
       if (this.blockedBuilding(x, z, 1.25, data.buildings)) return false;
       if (this.inWater(x, z, 0.9, data)) return false;
       if (sharedSpatial(data).roads.query(x,z,1.2).some(s => segmentDistance([x,z],s.a,s.b)<Math.max(s.road.width/2, 1.4)+0.8)) {
@@ -2577,9 +2622,9 @@ export class ThreeRenderer {
       }
       seen.add(cell);
       const h = hash(x, z);
-      const scale = 0.85 + h * 0.65;
+      const scale = .84 + hash(z+18,x-6) * .39;
       const isKanlikavak = Math.hypot(x - kanlikavak[0], z - kanlikavak[1]) < 950;
-      const usePoplar = preferPoplar ? h < 0.74 : isKanlikavak ? h < 0.62 : h < 0.42;
+      const usePoplar = preferPoplar ? h < 0.93 : isKanlikavak ? h < 0.62 : h < 0.42;
       if (usePoplar) poplars.push([x, z, scale]);
       else pines.push([x, z, scale]);
       return true;
@@ -2658,18 +2703,19 @@ export class ThreeRenderer {
     // 4. Boulevard, avenue & neighborhood street trees BEFORE woods so streets across all districts stay green!
     const streetTreeRoads = data.roads
       .filter(r => !r.bridge && r.width >= 5.5 && length(r.points) > 40 && ['primary', 'secondary', 'tertiary', 'pedestrian', 'residential'].includes(r.type))
-      .sort((a, p) => (p.width - a.width) || (nearHub(a.points[0]) - nearHub(p.points[0])))
+      .sort((a,p)=>Number(nearHub(p.points[0])<450**2)-Number(nearHub(a.points[0])<450**2)
+        ||p.width-a.width||nearHub(a.points[0])-nearHub(p.points[0]))
       .slice(0, 750);
     for (const road of streetTreeRoads) {
       if(totalCount()>=18500)break;
       const len = length(road.points);
-      const off = road.width / 2 + 1.85;
-      const step = road.width >= 8 ? 20 : 28;
+      const off = road.width / 2 + 1.35;
+      const step = nearHub(road.points[0])<450**2 ? 14 : road.width >= 8 ? 20 : 28;
       const sides = road.width >= 7.2 ? [-1, 1] : [1];
       for (let d = 10; d < len - 8; d += step) {
         const p = sample(road.points, d);
         for (const side of sides) {
-          tryAdd(p.x + Math.cos(p.yaw) * off * side, p.z + Math.sin(p.yaw) * off * side, 4.4, false, MAX_TREES);
+          tryAdd(p.x + Math.cos(p.yaw) * off * side, p.z + Math.sin(p.yaw) * off * side, 4.4, true, MAX_TREES);
         }
       }
     }
@@ -2687,104 +2733,20 @@ export class ThreeRenderer {
       fillPoly(wood, 9.2, 4.2, false, 220, MAX_TREES, 0.05);
     }
 
-    const dummy = new THREE.Object3D();
-
-    // Render Species A: Snow-laden Pines / Cedars
-    if (pines.length) {
-      const trunkGeo = new THREE.CylinderGeometry(0.14, 0.24, 2.7, 7);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3b30, roughness: 0.95 });
-      const crownLowerGeo = new THREE.ConeGeometry(1.85, 3.3, 8);
-      const crownUpperGeo = new THREE.ConeGeometry(1.32, 2.7, 8);
-      const snowCapGeo = new THREE.ConeGeometry(1.36, 1.75, 8);
-      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x255b39, roughness: 0.88 });
-      const snowCrownMat = new THREE.MeshStandardMaterial({ color: 0xedf4fa, roughness: 0.86 });
-
-      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pines.length);
-      const lowers = new THREE.InstancedMesh(crownLowerGeo, foliageMat, pines.length);
-      const uppers = new THREE.InstancedMesh(crownUpperGeo, foliageMat, pines.length);
-      const caps = new THREE.InstancedMesh(snowCapGeo, snowCrownMat, pines.length);
-
-      pines.forEach(([x, z, scale], i) => {
-        const rot = (i * 1.618) % (Math.PI * 2);
-        dummy.rotation.set(0, rot, 0);
-        dummy.scale.set(scale, scale, scale);
-
-        dummy.position.set(x, this.terrainHeight(x,z)+1.35 * scale, z);
-        dummy.updateMatrix();
-        trunks.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(x, this.terrainHeight(x,z)+3.4 * scale, z);
-        dummy.updateMatrix();
-        lowers.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(x, this.terrainHeight(x,z)+5.1 * scale, z);
-        dummy.updateMatrix();
-        uppers.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(x, this.terrainHeight(x,z)+5.85 * scale, z);
-        dummy.updateMatrix();
-        caps.setMatrixAt(i, dummy.matrix);
-      });
-
-      for (const inst of [trunks, lowers, uppers, caps]) {
-        inst.instanceMatrix.needsUpdate = true;
-        inst.castShadow = true;
-        inst.receiveShadow = true;
-        this.scene.add(inst);
-      }
-      this.disposables.push(trunkGeo, trunkMat, crownLowerGeo, crownUpperGeo, snowCapGeo, foliageMat, snowCrownMat);
+    // Terrain-following shade at the roots remains visible without a shadow map.
+    const shade=new GeoBuilder();
+    for(const trees of [pines,poplars])for(const [x,z,scale] of trees){
+      const r=1.68*scale, y=.052;
+      shade.quad([x-r,y,z+r],[x+r,y,z+r],[x+r,y,z-r],[x-r,y,z-r],
+        [0,1,0],[0,0],[1,0],[1,1],[0,1]);
     }
+    const shadeMaterial=new THREE.MeshBasicMaterial({map:this.textures.contactShadow,
+      transparent:true,opacity:.72,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
+    this.disposables.push(shadeMaterial);
+    this.addMesh(shade.toGeometry(),shadeMaterial,false,false,true);
 
-    // Render Species B: Tall Slender Eskişehir Poplars ("Kanlıkavak Kavakları") with pale silver bark & columnar winter crowns!
-    if (poplars.length) {
-      const pTrunkGeo = new THREE.CylinderGeometry(0.13, 0.28, 6.2, 7);
-      const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x8e867c, roughness: 0.9 });
-      const pCrownLowerGeo = new THREE.IcosahedronGeometry(1.45, 1);
-      const pCrownUpperGeo = new THREE.IcosahedronGeometry(1.18, 1);
-      const pSnowGeo = new THREE.IcosahedronGeometry(0.96, 1);
-      const pCrownMat = new THREE.MeshStandardMaterial({ color: 0x4f634c, roughness: 0.92 });
-      const pSnowMat = new THREE.MeshStandardMaterial({ color: 0xeef5fb, roughness: 0.85 });
-
-      const pTrunks = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, poplars.length);
-      const pLowerCrowns = new THREE.InstancedMesh(pCrownLowerGeo, pCrownMat, poplars.length);
-      const pUpperCrowns = new THREE.InstancedMesh(pCrownUpperGeo, pCrownMat, poplars.length);
-      const pSnows = new THREE.InstancedMesh(pSnowGeo, pSnowMat, poplars.length);
-
-      poplars.forEach(([x, z, scale], i) => {
-        const rot = (i * 2.399) % (Math.PI * 2);
-        const tall = scale * 1.38;
-        const baseY = this.terrainHeight(x, z);
-        dummy.rotation.set(0, rot, 0);
-
-        dummy.position.set(x, baseY + 3.1 * tall, z);
-        dummy.scale.set(scale * 0.95, tall, scale * 0.95);
-        dummy.updateMatrix();
-        pTrunks.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(x, baseY + 5.7 * tall, z);
-        dummy.scale.set(scale * 0.88, tall * 1.65, scale * 0.88);
-        dummy.updateMatrix();
-        pLowerCrowns.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(x, baseY + 7.9 * tall, z);
-        dummy.scale.set(scale * 0.72, tall * 1.55, scale * 0.72);
-        dummy.updateMatrix();
-        pUpperCrowns.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(x, baseY + 9.2 * tall, z);
-        dummy.scale.set(scale * 0.66, tall * 0.82, scale * 0.66);
-        dummy.updateMatrix();
-        pSnows.setMatrixAt(i, dummy.matrix);
-      });
-
-      for (const inst of [pTrunks, pLowerCrowns, pUpperCrowns, pSnows]) {
-        inst.instanceMatrix.needsUpdate = true;
-        inst.castShadow = true;
-        inst.receiveShadow = true;
-        this.scene.add(inst);
-      }
-      this.disposables.push(pTrunkGeo, pTrunkMat, pCrownLowerGeo, pCrownUpperGeo, pSnowGeo, pCrownMat, pSnowMat);
-    }
+    winterTrees(this.scene,this.disposables,pines,true,this.terrainHeight);
+    winterTrees(this.scene,this.disposables,poplars,false,this.terrainHeight);
   }
 
   private buildStreetFurniture(data: MapData) {
@@ -3109,8 +3071,8 @@ export class ThreeRenderer {
     const hatMat = new THREE.MeshStandardMaterial({ color: 0x26313d, roughness: 0.88 });
     this.disposables.push(coatMat, legMat, skinMat, hatMat);
 
-    const torsoGeo = new THREE.BoxGeometry(0.48, 0.65, 0.28);
-    const limbGeo = new THREE.BoxGeometry(0.16, 0.62, 0.18);
+    const torsoGeo = new THREE.CylinderGeometry(.218,.257,.75,10).scale(1,1,.73);
+    const limbGeo = new THREE.CapsuleGeometry(.089,.59,3,7).translate(0,-.29,0);
     const headGeo = new THREE.SphereGeometry(0.16, 10, 8);
     this.disposables.push(torsoGeo, limbGeo, headGeo);
 
@@ -3130,25 +3092,39 @@ export class ThreeRenderer {
     root.add(hat);
 
     const leftLeg = new THREE.Mesh(limbGeo, legMat);
-    leftLeg.position.set(-0.13, 0.36, 0);
+    leftLeg.position.set(-.112,.775,0);
     leftLeg.castShadow = true;
     root.add(leftLeg);
 
     const rightLeg = new THREE.Mesh(limbGeo, legMat);
-    rightLeg.position.set(0.13, 0.36, 0);
+    rightLeg.position.set(.112,.775,0);
     rightLeg.castShadow = true;
     root.add(rightLeg);
 
     const leftArm = new THREE.Mesh(limbGeo, coatMat);
-    leftArm.position.set(-0.34, 1.02, 0);
+    leftArm.position.set(-.255,1.345,0);
     leftArm.scale.set(0.85, 0.88, 0.85);
     root.add(leftArm);
 
     const rightArm = new THREE.Mesh(limbGeo, coatMat);
-    rightArm.position.set(0.34, 1.02, 0);
+    rightArm.position.set(.255,1.345,0);
     rightArm.scale.set(0.85, 0.88, 0.85);
     root.add(rightArm);
 
+    const boots=new THREE.BoxGeometry(.165,.12,.285);
+    const collar=new THREE.CylinderGeometry(.171,.21,.13,10);
+    this.disposables.push(boots,collar);
+    for(const leg of [leftLeg,rightLeg]){
+      const shoe=new THREE.Mesh(boots,legMat);
+      shoe.position.set(0,-.664,-.04);
+      leg.add(shoe);
+    }
+    const scarf=new THREE.Mesh(collar,hatMat);
+    scarf.position.y=1.445;
+    root.add(scarf);
+    const variation=this.pedPool.length%5;
+    hatMat.color.setHex([0x233950,0x683937,0xc59f64,0x3d4642,0x473952][variation]);
+    root.scale.setScalar(.9+variation*.036);
     const shadow = this.createContactShadow(0.85, 0.85);
     root.add(shadow);
     this.scene.add(root);
@@ -3318,8 +3294,10 @@ export class ThreeRenderer {
 
     if (state.quality !== this.lastQuality) {
       this.lastQuality = state.quality;
-      const shadowSize = mobile?768:1536;
-      this.renderer.shadowMap.enabled=state.quality===2;this.sun.castShadow=state.quality===2;
+      const shadowSize = mobile?(state.quality===2?1024:768):(state.quality===2?2048:1280);
+      this.renderer.shadowMap.enabled=this.sun.castShadow=state.quality>0;
+      this.sun.shadow.autoUpdate=state.quality===2;
+      this.lastShade=-Infinity;
       if (this.sun.shadow.mapSize.x !== shadowSize) {
         this.sun.shadow.mapSize.set(shadowSize, shadowSize);
         this.sun.shadow.map?.dispose();
@@ -3342,6 +3320,8 @@ export class ThreeRenderer {
       this.cullX=state.playerX;this.cullZ=state.playerZ;this.cullAt=clockMs;this.cullRadius=cullRadius;
     }
 
+    this.fittings.update(state.playerX,state.playerZ,(mobile?[42,58,76]:[55,85,110])[state.quality]);
+
     // Camera
     this.camera.position.set(state.eye[0], state.eye[1], state.eye[2]);
     this.camera.lookAt(state.target[0], state.target[1], state.target[2]);
@@ -3350,7 +3330,8 @@ export class ThreeRenderer {
     const inTelescope = (state.telescopeZoom || 1) > 1.5;
     this.snowNearPoints.visible = !inTelescope;
     this.snowFarPoints.visible = !inTelescope;
-    const targetFov = Math.max(2.2, Math.min(58, 58 / Math.max(1, state.telescopeZoom || 1)));
+    const cycling=state.bikeTurn!==undefined;
+    const targetFov = cycling?68+Math.min(4,(state.speed??0)*.45):Math.max(2.2, Math.min(58, 58 / Math.max(1, state.telescopeZoom || 1)));
     if (Math.abs(targetFov - this.lastFov) > 0.02) {
       this.lastFov = targetFov;
       this.camera.fov = targetFov;
@@ -3358,6 +3339,25 @@ export class ThreeRenderer {
     }
 
     // Keep sky dome centered on camera & advance sky cloud drift
+    if(cycling){
+      if(!this.bars){
+        this.bars=bicycleCockpit();
+        this.disposables.push(this.bars);
+        this.scene.add(this.bars.root);
+      }
+      const turn=state.bikeTurn!, speed=state.speed??0;
+      this.camera.rotateZ(-turn*Math.min(.09,speed*.012));
+      this.bars.update(speed);
+      const bars=this.bars.root;
+      const halfHeight=.49*Math.tan(this.camera.fov*Math.PI/360);
+      const scale=Math.min(1,halfHeight*this.camera.aspect*2.55);
+      bars.scale.setScalar(scale);
+      bars.position.set(0,-halfHeight*.72+Math.sin(state.clock*7)*Math.min(speed*.0005,.003),-.49);
+      bars.position.applyQuaternion(this.camera.quaternion).add(this.camera.position);
+      bars.quaternion.copy(this.camera.quaternion);
+      bars.rotateY(-turn*.19);
+    }
+    if(this.bars)this.bars.root.visible=cycling;
     this.skyDome.position.copy(this.camera.position);
     this.nightSky?.update(this.camera.position, state.clock, Boolean(state.evening), state.telescopeZoom || 1);
     const skyUniforms = (this.skyDome.material as THREE.ShaderMaterial).uniforms;
@@ -3371,14 +3371,14 @@ export class ThreeRenderer {
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.setHex(evening ? 0x182336 : 0xd2e1ee);
       }
-      this.hemi.color.setHex(evening ? 0x4c6896 : 0xc2dbf0);
+      this.hemi.color.setHex(evening ? 0x4c6896 : 0xbfd5ef);
       this.hemi.groundColor.setHex(evening ? 0x262634 : 0x6f7782);
-      this.hemi.intensity = evening ? 0.56 : 0.85;
-      this.sun.color.setHex(evening ? 0x8aaad8 : 0xfff0d9);
-      this.sun.intensity = evening ? 0.68 : 2.35;
-      this.scene.environmentIntensity = evening ? 0.36 : 0.78;
+      this.hemi.intensity = evening ? 0.56 : 0.74;
+      this.sun.color.setHex(evening ? 0x8aaad8 : 0xffe6c4);
+      this.sun.intensity = evening ? 0.68 : 2.65;
+      this.scene.environmentIntensity = evening ? 0.36 : 0.52;
       this.renderer.toneMappingExposure = evening ? 1.18 : 1.06;
-      for (const fm of this.eveningFacadeMats) fm.emissiveIntensity = evening ? 1.55 : 0.72;
+      for (const fm of this.eveningFacadeMats) fm.emissiveIntensity = evening ? 1.55 : 0.19;
       if (this.eveningShopMat) this.eveningShopMat.emissiveIntensity = evening ? 1.25 : 0.34;
     }
 
@@ -3405,10 +3405,13 @@ export class ThreeRenderer {
     }
 
     // Texel-snapped directional sun shadow frustum following the player
-    if(this.sun.castShadow){
+    if(this.sun.castShadow&&(this.sun.shadow.autoUpdate||clockMs-this.lastShade>100||
+        Math.hypot(this.sun.target.position.x-state.playerX,this.sun.target.position.z-state.playerZ)>5)){
+      this.sun.shadow.needsUpdate=true;
+      this.lastShade=clockMs;
       const camera=this.sun.shadow.camera;
       const texel=(camera.right-camera.left)/this.sun.shadow.mapSize.x;
-      const target=this.sun.target.position.set(state.playerX,0,state.playerZ);
+      const target=this.sun.target.position.set(state.playerX,this.terrainHeight(state.playerX,state.playerZ),state.playerZ);
       for(const axis of [shadowRight,shadowUp]){
         const offset=target.dot(axis);
         target.addScaledVector(axis,Math.round(offset/texel)*texel-offset);
@@ -3657,7 +3660,7 @@ export class ThreeRenderer {
 }
 
 function landmarkDistance(){
-    const hubs = landmarks.map(l => project(l.lat, l.lon));
+    const hubs:P[] = [[0,0],...landmarks.map(l => project(l.lat, l.lon))];
     const hubDistances=new Map<P,number>();
     const nearHub=(point:P)=>{
       let d=hubDistances.get(point);

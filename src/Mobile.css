@@ -229,3 +229,35 @@
   .winter .mobile-controls .mobile-actions button{width:clamp(48px,17vw,60px);font-size:11px}
   .winter .dpad,.winter .dpad>div{gap:4px}
 }
+
+.winter.cycling :is(.player-mode,.city-actions,.mobile-quick-bar,.controls,.game-title,.top-buttons,.weather,.crosshair,.nearby-place,.interaction,.interact-mission,.welcome,.mission-card:not(.destination-card)){display:none}
+.winter .ride-info{
+  position:absolute;z-index:9;top:max(22px,env(safe-area-inset-top));left:max(22px,env(safe-area-inset-left));
+  display:flex;align-items:center;gap:14px;padding:7px 8px 7px 15px;
+  background:#11252ee8;color:#faf8ef;border:1px solid #ffffff40;border-radius:18px;
+  box-shadow:0 6px 18px #071d2b26;font:600 13px system-ui
+}
+.ride-info strong{font-size:23px;font-variant-numeric:tabular-nums}
+.ride-info span{max-width:30vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.winter .ride-info button{background:#ffd391;color:#182c36;border:0;font:700 13px system-ui;padding:10px;border-radius:12px;cursor:pointer}
+@media(max-width:760px),(max-height:540px),(pointer:coarse){
+  .winter.cycling .ride-info{top:var(--t);left:var(--l);gap:6px;padding:3px 4px 3px 9px;font-size:10px}
+  .winter.cycling .ride-info strong{font-size:18px}
+  .winter.cycling .ride-info :is(kbd,span){display:none}
+  .winter.cycling .ride-info button{min-height:44px;font-size:12px}
+  .winter.cycling .mobile-menu{top:calc(var(--t) + 56px)}
+  .winter.cycling .mobile-actions{display:flex;flex-direction:column}
+  .winter.cycling .mobile-actions button{width:80px;height:var(--key)}
+  .winter.cycling .mobile-actions button:first-child{background:#176457}
+  .winter.cycling .mobile-actions button:last-child{background:#9a3f2e;color:white}
+}
+
+/* Keep navigation and active route information readable while moving. */
+@media(min-width:761px) and (min-height:541px) and (pointer:fine){
+  .winter .top-buttons{flex-wrap:wrap;gap:4px}
+  .winter .top-buttons :is(button,a){flex:1 0 43%;min-height:29px;padding:5px 6px}
+  .winter :is(.top-buttons,.controls,.city-actions,.game-title,.weather){transition:opacity .28s ease}
+  .winter.travelling :is(.top-buttons,.controls,.city-actions):not(:hover):not(:focus-within){opacity:.09}
+  .winter.travelling :is(.game-title,.weather){opacity:.52}
+  .winter.travelling .mission-card:not(.destination-card){opacity:.28}
+}

@@ -12,6 +12,10 @@ function directionTag(road:Path,driving:boolean){
   return tags['oneway:motorcar']||tags['oneway:motor_vehicle']||tags.oneway
     ||(road.type==='motorway'||tags.junction==='roundabout'?'yes':'no');
 }
+export function carDirection(road:Path){
+  const value=directionTag(road,true);
+  return value==='-1'?-1:['yes','1','true'].includes(value)?1:0;
+}
 export function roadAllowsCars(road:Path){const t=road.tags||{};const forbidden=new Set(['no','private','permit','customers','delivery','agricultural','forestry']);if(forbidden.has(t.access)||forbidden.has(t.vehicle)||forbidden.has(t.motor_vehicle)||forbidden.has(t.motorcar)||['construction','proposed','abandoned','platform'].includes(road.type))return false;if(pedestrianRoads.has(road.type)&&!['yes','designated'].includes(t.motor_vehicle))return false;if(road.type==='service'&&['driveway','parking_aisle','emergency_access'].includes(t.service)&&!['yes','designated'].includes(t.motor_vehicle))return false;return true;}
 function graph(data:MapData,driving:boolean){let entry=cached.get(data);if(!entry){entry={};cached.set(data,entry);}const key=driving?'drive':'walk';if(entry[key])return entry[key]!;
 const points:P[]=[],edges:Graph['edges']=[],segments:Segment[]=[],ids=new Map<string,number>();

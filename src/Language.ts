@@ -3,6 +3,8 @@
 export type Language='tr'|'en';
 
 const phrases:Record<string,string>={
+'Bisiklete bin':'Ride a bike','Bisikletten in':'Dismount','Bisiklet':'Bike',
+'Bisiklet · W pedal · A/D yön · S fren · Y in':'Bike · W pedal · A/D steer · S brake · Y dismount',
 'Tramvay durağına rota':'Route to tram stop',
 'ESKİŞEHİR / ŞEHİR HARİTASI':'ESKİŞEHİR / CITY MAP',
 'Haritada mahalle seç':'Select a neighborhood on the map','Tüm şehir':'Whole city','Mahalleye git':'Go to neighborhood',

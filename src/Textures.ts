@@ -43,6 +43,7 @@ export interface FacadePack {
 export interface CityTextures {
   asphaltMap: THREE.CanvasTexture;
   threeLaneAsphaltMap: THREE.CanvasTexture;
+  localAsphaltMap: THREE.CanvasTexture;
   asphaltRoughness: THREE.CanvasTexture;
   asphaltBump: THREE.CanvasTexture;
   pavingMap: THREE.CanvasTexture;
@@ -119,6 +120,48 @@ function buildAsphalt(anisotropy: number, lanes=2) {
     g.fillRect(Math.min(x0, x1), 0, 44, size);
   }
 
+  // Broad patches of repaired tarmac break up the uniform tyre bands.
+  for(let n=0;n<85;n++){
+    const x=rand()*size,y=rand()*size,r=15+rand()*54;
+    const patch=g.createRadialGradient(x,y,0,x,y,r);
+    patch.addColorStop(0,n%2?'rgba(160,155,146,.085)':'rgba(4,7,13,.13)');
+    patch.addColorStop(1,'rgba(60,61,65,0)');
+    g.fillStyle=patch;
+    g.fillRect(x-r,y-r,2*r,2*r);
+  }
+  for(const start of [12,500]){
+    let x=start,y=65+rand()*310;
+    for(let i=0;i<17;i++){
+      const u=x+(start===12?1:-1)*rand()*7,v=y+rand()*15-6;
+      g.beginPath();g.moveTo(x,y);g.lineTo(u,v);
+      g.strokeStyle='rgba(18,22,25,.48)';g.lineWidth=.5+rand()*1.35;g.stroke();
+      x=u;y=v;
+    }
+  }
+  // Meltwater, salt and grit collect against the gutter. Keep the centre clean.
+  for(const side of [0,1]){
+    const edge=side*size, direction=side?-1:1;
+    const shade=g.createLinearGradient(edge,0,edge+direction*46,0);
+    shade.addColorStop(0,'rgba(16,20,23,.65)');
+    shade.addColorStop(.44,'rgba(28,34,39,.24)');
+    shade.addColorStop(1,'rgba(28,34,39,0)');
+    g.fillStyle=shade;
+    g.fillRect(edge,0,direction*46,size);
+    rg.fillStyle='#777';
+    rg.fillRect(edge,0,direction*12,size);
+    for(let i=0;i<780;i++){
+      const x=edge+direction*rand()**3*38,y=rand()*size;
+      g.fillStyle=rand()>.28?'rgba(196,193,179,.27)':'rgba(11,15,18,.4)';
+      g.fillRect(x,y,rand()*2.4+.4,rand()*3+.5);
+    }
+  }
+  // Copy before applying lane paint. Local streets share the same bump and wetness maps.
+  let localAsphaltMap:THREE.CanvasTexture|undefined;
+  if(lanes===2){
+    const [local,ctx]=makeCanvas(size,size);
+    ctx.drawImage(c,0,0);
+    localAsphaltMap=finishTexture(local,1,1,true,anisotropy);
+  }
   // Dashed center lane marking & subtle edge lines
   g.fillStyle = 'rgba(232,235,228,0.78)';
   for(let lane=1;lane<lanes;lane++){
@@ -131,6 +174,7 @@ function buildAsphalt(anisotropy: number, lanes=2) {
   g.fillRect(size - 27, 0, 5, size);
 
   return {
+    localAsphaltMap,
     asphaltMap: finishTexture(c, 1, 1, true, anisotropy),
     asphaltRoughness: finishTexture(rc, 1, 1, false, anisotropy),
     asphaltBump: finishTexture(bc, 1, 1, false, anisotropy),
@@ -180,12 +224,12 @@ function buildSidewalk(anisotropy: number) {
   const size = 256;
   const [c, g] = makeCanvas(size, size);
   const rand = seeded(137);
-  g.fillStyle = '#cbd4da';
+  g.fillStyle = '#707880';
   g.fillRect(0, 0, size, size);
   const step = 64;
   for (let y = 0; y < size; y += step) {
     for (let x = 0; x < size; x += step) {
-      const v = 198 + Math.floor(rand() * 20);
+      const v = 156 + Math.floor(rand() * 27);
       g.fillStyle = `rgb(${v},${v + 4},${v + 8})`;
       g.fillRect(x + 2, y + 2, step - 4, step - 4);
     }
@@ -473,6 +517,23 @@ function buildFacadePack(
         g.fillRect(wx + ww - 6 - ww * 0.24, wy + 5, ww * 0.24, wh - 10);
       }
 
+      // Glass catches a cool reflection of the opposite roofline, with blinds behind it.
+      g.save();
+      g.beginPath();g.rect(wx+4,wy+4,ww-8,wh-8);g.clip();
+      for(let i=0;i<6;i++){
+        const h=wh*(.16+.33*rand());
+        g.fillStyle=lit?'#56362730':'#17253655';
+        g.fillRect(wx+i*ww/6,wy+wh-h,ww/6+1,h);
+      }
+      const blindHeight=rand()>.55?wh*(.14+rand()*.45):0;
+      for(let y=wy+4;y<wy+blindHeight;y+=6){
+        g.fillStyle=lit?'#60493985':'#afbfca66';g.fillRect(wx+4,y,ww-8,4);
+        eg.fillStyle='#171513';eg.fillRect(wx+4,y,ww-8,4);
+      }
+      const lintel=g.createLinearGradient(0,wy,0,wy+30);
+      lintel.addColorStop(0,'rgba(4,10,17,.65)');lintel.addColorStop(1,'rgba(9,17,23,0)');
+      g.fillStyle=lintel;g.fillRect(wx,wy,ww,30);
+      g.restore();
       // Mullion + transom bars
       g.fillStyle = frameHex;
       g.fillRect(wx + ww * 0.5 - 3, wy, 6, wh);
@@ -519,6 +580,7 @@ function buildShopfront(anisotropy: number) {
     rect(0,0,w,256,'#383632');
     eg.fillStyle='#000';eg.fillRect(0,0,w,256);
     rg.fillStyle='#ccc';rg.fillRect(0,0,w,256);
+    // A transom casts a deep shadow below the fascia.
     rect(0,0,w,52,color);rect(0,48,w,3,'#e2bd86');
     for(let x=0;x<w;x+=16)rect(x,0,2,46,'#10192320');
     if(row===1)for(let x=0;x<w;x+=20)rect(x,38,20,20,x%40?color:'#f6e8cc');
@@ -555,7 +617,10 @@ function buildShopfront(anisotropy: number) {
           rect(u-16,135,32,49,u%3?color:'#ac5c41');rect(u-20,138,40,9,'#434551');
         }
       }
-      g.fillStyle='#bbddfa24';g.beginPath();g.moveTo(x,60);g.lineTo(x+b*.72,60);g.lineTo(x,210);g.fill();
+      const shade=g.createLinearGradient(0,60,0,112);
+      shade.addColorStop(0,'#080f1bc4');shade.addColorStop(1,'#14223300');
+      g.fillStyle=shade;g.fillRect(x,60,b,52);
+      g.fillStyle='#a5c7df1e';g.beginPath();g.moveTo(x,60);g.lineTo(x+b*.72,60);g.lineTo(x,210);g.fill();
       if(!door)rect(x+b*.56,60,4,170,'#242124');
       rect(x,60,b,4,'#100e0e');
     }
@@ -655,6 +720,7 @@ export function createCityTextures(anisotropy = 8): CityTextures {
 
   const all: THREE.Texture[] = [
     asphalt.asphaltMap,
+    asphalt.localAsphaltMap!,
     threeLaneAsphalt.asphaltMap,
     asphalt.asphaltRoughness,
     asphalt.asphaltBump,
@@ -679,6 +745,7 @@ export function createCityTextures(anisotropy = 8): CityTextures {
 
   return {
     ...asphalt,
+    localAsphaltMap:asphalt.localAsphaltMap!,
     threeLaneAsphaltMap:threeLaneAsphalt.asphaltMap,
     ...paving,
     sidewalkMap,

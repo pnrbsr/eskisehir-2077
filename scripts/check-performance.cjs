@@ -115,3 +115,26 @@ for(let i=0;i<1000;i++)budget.update(now+=16,true);
 assert.equal(budget.scale,1);
 assert.equal(pixelRatio(390,844,3,true,1,budget.scale),1.25);
 assert(pixelRatio(3840,2160,2,false,2,1)**2*3840*2160<=3800001);
+const {tramWires}=load('TramWires');
+const beams=tramWires(data,()=>0);
+assert(beams.length>data.trams.length);
+const posts=beams.filter(m=>m.elements[5]>6);
+assert(posts.length>10);
+for(const m of posts){
+  const x=m.elements[12],z=m.elements[14];
+  assert(!spatial.nearRail(x,z,2)&&!spatial.blockedBuilding(x,z,.55)&&!spatial.inWater(x,z,.35));
+}
+const {FrontageDetails}=load('FrontageDetails');
+const testScene=new THREE.Scene();
+const fixtures=new FrontageDetails(testScene,[{a:[-10,0],b:[10,0],id:1,shop:true,height:12,base:0,house:false}],15);
+fixtures.update(0,0,60);
+assert.equal(testScene.children[0].count,15);
+fixtures.update(150,0,60);
+assert.equal(testScene.children[0].count,0);
+fixtures.dispose();
+assert.equal(testScene.children.length,0);
+const {carDirection}=load('Route');
+for(const [tags,dir] of [[{oneway:'-1'},-1],[{oneway:'yes'},1],[{junction:'roundabout'},1],[{oneway:'yes','oneway:motorcar':'no'},0]]){
+  assert.equal(carDirection({tags}),dir);
+}
+console.log('PASS: rail clearance, local facade budget, one-way direction',posts.length,'tram supports');
