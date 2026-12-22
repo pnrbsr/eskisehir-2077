@@ -20,7 +20,16 @@ const added=[...pilotBuildings.values()];
 const baseMap = validateMap({...source,buildings:[...buildings,...added],terrain:detail.terrain,
   source:source.source+(detail.baseDownloaded===source.downloaded&&detail.buildings.length?' · Overture Maps':'')+' · Copernicus DEM'});
 const infill = generateInfillBuildings(baseMap);
-const map = validateMap({...baseMap,buildings:[...baseMap.buildings,...infill]});
+const expandedBounds = [...baseMap.bounds];
+for (const road of baseMap.roads) {
+  for (const [rx, rz] of road.points) {
+    if (rx - 20 < expandedBounds[0]) expandedBounds[0] = Math.floor(rx - 20);
+    if (rz - 20 < expandedBounds[1]) expandedBounds[1] = Math.floor(rz - 20);
+    if (rx + 20 > expandedBounds[2]) expandedBounds[2] = Math.ceil(rx + 20);
+    if (rz + 20 > expandedBounds[3]) expandedBounds[3] = Math.ceil(rz + 20);
+  }
+}
+const map = validateMap({...baseMap,bounds:expandedBounds,buildings:[...baseMap.buildings,...infill]});
 const tileSize = 1024;
 const layers = {};
 const metadata = {};

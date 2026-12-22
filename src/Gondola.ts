@@ -1,4 +1,4 @@
-import {distance,length,sample} from './MapData';
+import {distance,joinLines,length,sample} from './MapData';
 import type {MapData,P} from './MapData';
 import {sharedSpatial} from './Spatial';
 
@@ -57,13 +57,15 @@ export function gondolaStations(data:MapData){
     }
     return true;
   };
-  const river=data.rivers.find(r=>r.id===123309384)||data.rivers.find(r=>r.name==='Porsuk Çayı');
-  if(!river){cached.set(data,stations);return stations;}
-  const riverLength=length(river.points);
+  const porsukWays=data.rivers.filter(r=>r.id===123309384||(r.name||'').toLocaleLowerCase('tr').includes('porsuk'));
+  const riverLines=joinLines(porsukWays.map(r=>r.points)).filter(l=>length(l)>80);
+  if(!riverLines.length){cached.set(data,stations);return stations;}
+  for(const riverPoints of riverLines){
+  const riverLength=length(riverPoints);
   for(let along=30;along<riverLength-30;along+=22){
-    const origin=sample(river.points,along);
+    const origin=sample(riverPoints,along);
     const boat:P=[origin.x,origin.z];
-    if(!navigable(...boat)||stations.some(station=>distance(boat,station.route[0])<235))continue;
+    if(!navigable(...boat)||stations.some(station=>distance(boat,station.route[0])<210))continue;
     let dock:P|undefined;
     for(const side of [-1,1]){
       const nx=side*Math.cos(origin.yaw),nz=side*Math.sin(origin.yaw);
@@ -89,13 +91,13 @@ export function gondolaStations(data:MapData){
       if(dock)break;
     }
     if(!dock)continue;
-    const name='Porsuk Gondol Durağı '+(stations.length+1);
+    const name='Porsuk Gondol İskelesi '+(stations.length+1);
     let found=false;
     for(const metres of [92,64,42]){
       for(const direction of [1,-1]){
         if(along+metres*direction<0||along+metres*direction>riverLength)continue;
         const route:P[]=Array.from({length:Math.ceil(metres/4)+1},(_,i)=>{
-          const p=sample(river.points,along+Math.min(i*4,metres)*direction);
+          const p=sample(riverPoints,along+Math.min(i*4,metres)*direction);
           return [p.x,p.z];
         });
         const station={id:-260100-stations.length,name,dock,route,routeLength:length(route)};
@@ -103,6 +105,7 @@ export function gondolaStations(data:MapData){
       }
       if(found)break;
     }
+  }
   }
   cached.set(data,stations);
   return stations;

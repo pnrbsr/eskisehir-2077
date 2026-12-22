@@ -23,7 +23,6 @@ import {
 import type { Building, MapData, P } from './MapData';
 import { createCityTextures } from './Textures';
 import type { CityTextures } from './Textures';
-import { vehicleGeometry } from './VehicleMesh';
 import {
   computeShopMounts,
   computeStreetSigns,
@@ -37,10 +36,12 @@ import type { ProjectedLabel, SignMount, StreetSignMount } from './Signage';
 import { TasteStops3D } from './TasteStops3D';
 import { Sumer78Cafe, SUMER_78_BUILDING_ID } from './Sumer78Cafe';
 import { KareKahveCafe, KARE_KAHVE_POI_ID } from './KareKahve';
-import { buildTofasExterior, TofasCockpit } from './TofasCar';
+import { TofasCockpit } from './TofasCar';
 import { OdunpazariWinterLights } from './OdunpazariWinterLights';
 import { CenterNewYearLights } from './CenterNewYearLights';
 import { NightSkyCelestial } from './NightSkyTelescope';
+import { buildWinterEnvironment, buildWinterSkyDome, buildSnowParticleLayer } from './SkySystem';
+import { VehiclePool, createContactShadowMesh } from './TrafficRenderer';
 import {chunkGeometry,splitInstances,collectStaticCells,updateCellVisibility} from './RenderChunks';
 import type {StaticCell} from './RenderChunks';
 import {sharedSpatial,SpatialGrid} from './Spatial';
@@ -443,14 +444,6 @@ function buildingTint(tag: string | undefined, id: number, material=''): V3 {
   return tints[Math.abs(id) % tints.length];
 }
 
-interface CarInstance {
-  root: THREE.Group;
-  wheels: THREE.Mesh[];
-  shadow: THREE.Mesh;
-  lod?:THREE.LOD;
-  brake?: THREE.MeshBasicMaterial;
-}
-
 interface WomanInstance {
   root: THREE.Group;
   leftLeg: THREE.Group;
@@ -508,11 +501,10 @@ export class ThreeRenderer {
   private jetPass?: {cycle:number;x:number;y:number;z:number;dx:number;dz:number};
 
   // Dynamic visual pools
-  carPool = new Map<string, CarInstance>();
+  vehiclePool: VehiclePool;
   raceGate: THREE.Group | null = null;
   raceGateTexture: THREE.CanvasTexture | null = null;
   raceGateKey = '';
-  carGeoCache = new Map<string, { body: Map<number, THREE.BufferGeometry>; wheels: { pivot: [number, number]; mat: number; geo: THREE.BufferGeometry }[] }>();
   tramGroup: THREE.Group;
   tramCars: { group: THREE.Group; frontLight: THREE.MeshStandardMaterial; backLight: THREE.MeshStandardMaterial }[] = [];
   woman: WomanInstance;
@@ -536,9 +528,6 @@ export class ThreeRenderer {
   waterMaterial: THREE.MeshPhysicalMaterial;
   disposables: { dispose(): void }[] = [];
   private readonly labelScratchVec = new THREE.Vector3();
-  private npcSimpleBodyGeo: THREE.BoxGeometry | null = null;
-  private npcSimpleCabGeo: THREE.BoxGeometry | null = null;
-  private npcSimpleGlassMat: THREE.MeshLambertMaterial | null = null;
   lastQuality = -1;
   lastEvening = false;
   lastFov = 58;
@@ -618,12 +607,13 @@ export class ThreeRenderer {
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.14, 1800);
 
     // Procedural winter sky IBL for PBR reflections (car paint, glass, wet asphalt, river)
-    this.envRT = this.buildEnvironment(renderer);
+    this.envRT = buildWinterEnvironment(renderer);
     scene.environment = this.envRT.texture;
     scene.environmentIntensity = 0.78;
+    this.vehiclePool = new VehiclePool(scene, this.textures.contactShadow);
 
     // Sky dome with world-locked sun & winter clouds
-    this.skyDome = this.buildSkyDome();
+    this.skyDome = buildWinterSkyDome(this.disposables);
     scene.add(this.skyDome);
 
     // Hemisphere + directional winter afternoon sun with soft shadow map
@@ -708,10 +698,10 @@ export class ThreeRenderer {
     this.destBeacon.visible = false;
     scene.add(this.destBeacon);
 
-    this.snowNearPoints = this.buildSnowLayer(840,34,18,0.22,0.84,3.1,1.8,0.7);
+    this.snowNearPoints = buildSnowParticleLayer(this.textures.snowflake, this.snowClock, this.disposables, 840, 34, 18, 0.22, 0.84, 3.1, 1.8, 0.7);
     scene.add(this.snowNearPoints);
 
-    this.snowFarPoints = this.buildSnowLayer(1060,76,28,0.30,0.74,2.4,1.4,0.5);
+    this.snowFarPoints = buildSnowParticleLayer(this.textures.snowflake, this.snowClock, this.disposables, 1060, 76, 28, 0.30, 0.74, 2.4, 1.4, 0.5);
     scene.add(this.snowFarPoints);
   }
 
@@ -824,101 +814,6 @@ export class ThreeRenderer {
       if(this.googleDataCredits)this.googleDataCredits.textContent=source?'Google / '+source:'Google Maps';
       this.googleCreditsAt=now;
     }
-  }
-
-  private buildEnvironment(renderer: THREE.WebGLRenderer) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-    const envScene = new THREE.Scene();
-    const skyGeo = new THREE.SphereGeometry(50, 24, 16);
-    const skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      fragmentShader: `varying vec3 vPos; void main(){
-        vec3 d = normalize(vPos);
-        vec3 ground = vec3(0.42, 0.47, 0.52);
-        vec3 horizon = vec3(0.84, 0.90, 0.95);
-        vec3 zenith = vec3(0.28, 0.54, 0.82);
-        vec3 col = d.y < 0.0 ? mix(horizon, ground, clamp(-d.y * 2.5, 0.0, 1.0)) : mix(horizon, zenith, smoothstep(0.0, 0.75, d.y));
-        vec3 sunDir = normalize(vec3(-0.52, 0.56, 0.34));
-        float s = max(0.0, dot(d, sunDir));
-        col += vec3(1.4, 1.15, 0.85) * pow(s, 36.0);
-        gl_FragColor = vec4(col, 1.0);
-      }`,
-    });
-    envScene.add(new THREE.Mesh(skyGeo, skyMat));
-    const rt = pmrem.fromScene(envScene, 0.03);
-    skyGeo.dispose();
-    skyMat.dispose();
-    pmrem.dispose();
-    return rt;
-  }
-
-  private buildSkyDome() {
-    const geo = new THREE.SphereGeometry(1400, 32, 20);
-    const mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uTime: { value: 0 },
-        uEvening: { value: 0 },
-      },
-      vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `
-        varying vec3 vDir;
-        uniform float uTime;
-        uniform float uEvening;
-        float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float noise(vec2 p){
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
-        }
-        float fbm(vec2 p){
-          float v = 0.0, a = 0.5;
-          for(int i=0;i<4;i++){ v += a * noise(p); p *= 2.04; a *= 0.5; }
-          return v;
-        }
-        void main(){
-          vec3 d = normalize(vDir);
-          vec3 dayHorizon = vec3(0.80, 0.88, 0.94);
-          vec3 dayZenith = vec3(0.24, 0.52, 0.80);
-          vec3 eveHorizon = vec3(0.27, 0.21, 0.34);
-          vec3 eveZenith = vec3(0.035, 0.068, 0.145);
-          vec3 horizon = mix(dayHorizon, eveHorizon, uEvening);
-          vec3 zenith = mix(dayZenith, eveZenith, uEvening);
-          vec3 col = mix(horizon, zenith, smoothstep(-0.02, 0.65, d.y));
-          // Warm western winter twilight afterglow along the horizon in evening mode
-          if(uEvening > 0.01){
-            float duskBand = exp(-abs(d.y - 0.03) * 7.5);
-            float west = max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(-0.78, 0.0, 0.62))));
-            col += vec3(0.36, 0.17, 0.13) * duskBand * (0.35 + 0.65 * pow(west, 2.2)) * uEvening;
-          }
-          // Soft winter clouds above horizon
-          if(d.y > 0.03){
-            vec2 uv = d.xz / (d.y + 0.16) * 0.85 + vec2(uTime * 0.005, uTime * 0.002);
-            float c = smoothstep(0.46, 0.82, fbm(uv));
-            float fade = smoothstep(0.03, 0.22, d.y);
-            vec3 dayCloud = mix(vec3(0.84, 0.88, 0.92), vec3(0.99, 0.96, 0.92), smoothstep(0.45, 0.85, c));
-            vec3 eveCloud = mix(vec3(0.11, 0.14, 0.23), vec3(0.32, 0.22, 0.28), smoothstep(0.45, 0.85, c));
-            vec3 cloudCol = mix(dayCloud, eveCloud, uEvening);
-            col = mix(col, cloudCol, c * mix(0.58, 0.48, uEvening) * fade);
-          }
-          // World-locked afternoon sun matching directional light (fades out in evening)
-          vec3 sunDir = normalize(vec3(-0.52, 0.56, 0.34));
-          float s = max(0.0, dot(d, sunDir));
-          float dayFactor = 1.0 - uEvening;
-          col += (vec3(0.32, 0.24, 0.12) * pow(s, 18.0) + vec3(0.65, 0.55, 0.35) * pow(s, 180.0)) * dayFactor;
-          if(s > 0.9990 && dayFactor > 0.5) col = vec3(1.0, 0.98, 0.90);
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    });
-    this.disposables.push(geo, mat);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = -10;
-    return mesh;
   }
 
   private addMesh(
@@ -2916,204 +2811,7 @@ export class ThreeRenderer {
   }
 
   private createContactShadow(w: number, d: number) {
-    const geo = new THREE.PlaneGeometry(w, d);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.textures.contactShadow,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = 0.105;
-    this.disposables.push(geo, mat);
-    return mesh;
-  }
-
-  private getCarMeshData(color: V3, player: boolean) {
-    const key = color.join(',') + '/' + player;
-    const existing = this.carGeoCache.get(key);
-    if (existing) return existing;
-
-    const raw = vehicleGeometry(color, player);
-    const bodyBuckets = new Map<number, { p: number[]; n: number[]; c: number[] }>();
-    const wheelBuckets = new Map<string, { pivot: [number, number]; mat: number; p: number[]; n: number[]; c: number[] }>();
-
-    for (let i = 0; i < raw.length; i += 13) {
-      const px = raw[i], py = raw[i + 1], pz = raw[i + 2];
-      const nx = raw[i + 3], ny = raw[i + 4], nz = raw[i + 5];
-      const cr = raw[i + 6], cg = raw[i + 7], cb = raw[i + 8];
-      const pivZ = raw[i + 10], pivY = raw[i + 11], mat = raw[i + 12];
-
-      if (pivY > 0.1) {
-        const wKey = (player && pivZ<0 ? Math.sign(px)+"/" : "") + `${pivZ.toFixed(2)}_${pivY.toFixed(2)}_${mat}`;
-        let wb = wheelBuckets.get(wKey);
-        if (!wb) {
-          wb = { pivot: [pivZ, pivY], mat, p: [], n: [], c: [] };
-          wheelBuckets.set(wKey, wb);
-        }
-        wb.p.push(px, py - pivY, pz - pivZ);
-        wb.n.push(nx, ny, nz);
-        wb.c.push(cr, cg, cb);
-      } else {
-        let bb = bodyBuckets.get(mat);
-        if (!bb) {
-          bb = { p: [], n: [], c: [] };
-          bodyBuckets.set(mat, bb);
-        }
-        bb.p.push(px, py, pz);
-        bb.n.push(nx, ny, nz);
-        bb.c.push(cr, cg, cb);
-      }
-    }
-
-    const toGeo = (p: number[], n: number[], c: number[]) => {
-      // Orient mirrored panels and curved skins consistently with their outward normals.
-      const indices:number[]=[];
-      for(let i=0;i<p.length;i+=9){
-        const a=new THREE.Vector3().fromArray(p,i), b=new THREE.Vector3().fromArray(p,i+3), d=new THREE.Vector3().fromArray(p,i+6);
-        const reversed=b.sub(a).cross(d.sub(a)).dot(new THREE.Vector3().fromArray(n,i))<0;
-        const j=i/3;
-        indices.push(j,j+(reversed?2:1),j+(reversed?1:2));
-      }
-      const g = new THREE.BufferGeometry();
-      g.setIndex(indices);
-      g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-      this.disposables.push(g);
-      return g;
-    };
-
-    const body = new Map<number, THREE.BufferGeometry>();
-    for (const [m, b] of bodyBuckets) body.set(m, toGeo(b.p, b.n, b.c));
-    const wheels = [...wheelBuckets.values()].map(w => ({
-      pivot: w.pivot,
-      mat: w.mat,
-      geo: toGeo(w.p, w.n, w.c),
-    }));
-
-    const packed = { body, wheels };
-    this.carGeoCache.set(key, packed);
-    return packed;
-  }
-
-  private carMaterial(matId: number): THREE.Material {
-    if (matId === 2) {
-      return new THREE.MeshPhysicalMaterial({
-        vertexColors: true,
-        roughness: 0.32,
-        metalness: 0.28,
-        envMapIntensity: .44,
-        clearcoat: .55,
-        clearcoatRoughness: 0.19,
-        side: THREE.DoubleSide,
-      });
-    }
-    if (matId === 3) {
-      return new THREE.MeshPhysicalMaterial({
-        vertexColors: true,
-        roughness: 0.14,
-        metalness: 0.28,
-        envMapIntensity: .26,
-        clearcoat: .38,
-        side: THREE.DoubleSide,
-      });
-    }
-    if (matId === 5) {
-      return new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.18,
-        metalness: 0.92,
-        side: THREE.DoubleSide,
-      });
-    }
-    if (matId === 6 || matId === 7) {
-      return new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false,side:THREE.DoubleSide});
-    }
-    return new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: matId === 4 ? 0.88 : 0.65,
-      side: THREE.DoubleSide,
-    });
-  }
-
-  private getOrCreateCar(car: RenderCar): CarInstance {
-    const existing = this.carPool.get(car.id);
-    if (existing) return existing;
-
-    if (car.player && car.model === 'tofas') {
-      const tofas = buildTofasExterior();
-      this.disposables.push(...tofas.disposables);
-      const shadow = this.createContactShadow(2.7, 5.1);
-      tofas.root.add(shadow);
-      this.scene.add(tofas.root);
-      const inst: CarInstance = { root: tofas.root, wheels: tofas.wheels, shadow, brake: tofas.brake };
-      this.carPool.set(car.id, inst);
-      return inst;
-    }
-
-    const data = this.getCarMeshData(car.color, car.player);
-    const root = new THREE.Group();
-    const wheels: THREE.Mesh[] = [];
-
-    let brake:THREE.MeshBasicMaterial|undefined;
-    for (const [matId, geo] of data.body) {
-      const mat = this.carMaterial(matId);
-      if(matId===7 && mat instanceof THREE.MeshBasicMaterial)brake=mat;
-      this.disposables.push(mat);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      root.add(mesh);
-    }
-
-    for (const w of data.wheels) {
-      const mat = this.carMaterial(w.mat);
-      this.disposables.push(mat);
-      const mesh = new THREE.Mesh(w.geo, mat);
-      if(car.player && w.pivot[0]<0){
-        const cx=Math.sign(w.geo.getAttribute('position').getX(0))*.976;
-        // Pivot the complete wheel at its own hub, independently of axle spin.
-        if(!w.geo.userData.centered){w.geo.translate(-cx,0,0);w.geo.userData.centered=true;}
-        mesh.position.x=cx;
-        mesh.rotation.order='YXZ';
-      }
-      mesh.position.y=w.pivot[1];mesh.position.z=w.pivot[0];
-      mesh.castShadow = true;
-      root.add(mesh);
-      wheels.push(mesh);
-    }
-
-    if(car.player){
-      const c=document.createElement('canvas');c.width=384;c.height=86;
-      const ctx=c.getContext('2d')!;
-      ctx.fillStyle='#11191f';ctx.fillRect(0,0,384,86);
-      ctx.fillStyle='#edf1ec';ctx.fillRect(5,5,374,76);
-      ctx.fillStyle='#1647ac';ctx.fillRect(5,5,42,76);
-      ctx.fillStyle='white';ctx.font='bold 22px Arial';ctx.fillText('TR',11,69);
-      ctx.fillStyle='#09131d';ctx.font='bold 60px Arial';ctx.textAlign='center';ctx.fillText('26 ESK 77',212,65,309);
-      const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
-      const geo=new THREE.PlaneGeometry(.68,.152),mat=new THREE.MeshBasicMaterial({map:tex,toneMapped:false});
-      const plate=new THREE.Mesh(geo,mat);plate.position.set(0,.564,2.285);root.add(plate);
-      this.disposables.push(geo,mat,tex);
-    }
-    const shadow = this.createContactShadow(3.1, 5.4);
-    root.add(shadow);
-    let lod:THREE.LOD|undefined;
-    if(!car.player){
-      const detailed=new THREE.Group();while(root.children.length)detailed.add(root.children[0]);
-      if(!this.npcSimpleBodyGeo){this.npcSimpleBodyGeo=new THREE.BoxGeometry(2.2,.7,4.4);this.npcSimpleCabGeo=new THREE.BoxGeometry(1.8,.55,2.2);this.npcSimpleGlassMat=new THREE.MeshLambertMaterial({color:0x233c4a});this.disposables.push(this.npcSimpleBodyGeo,this.npcSimpleCabGeo,this.npcSimpleGlassMat);}
-      const simple=new THREE.Group(),bodyMat=new THREE.MeshLambertMaterial({color:new THREE.Color(...car.color)});
-      const body=new THREE.Mesh(this.npcSimpleBodyGeo,bodyMat),cab=new THREE.Mesh(this.npcSimpleCabGeo!,this.npcSimpleGlassMat!);
-      body.position.y=.7;cab.position.set(0,1.27,.1);simple.add(body,cab);lod=new THREE.LOD();lod.addLevel(detailed,0);lod.addLevel(simple,110);root.add(lod);this.disposables.push(bodyMat);
-    }
-    this.scene.add(root);
-
-    const inst:CarInstance = { root, wheels, shadow, lod, brake };
-    this.carPool.set(car.id, inst);
-    return inst;
+    return createContactShadowMesh(this.textures.contactShadow, this.disposables, w, d);
   }
 
   private buildTram() {
@@ -3472,51 +3170,6 @@ export class ThreeRenderer {
     return g;
   }
 
-  private buildSnowLayer(count:number,span:number,height:number,size:number,opacity:number,fallSpeed:number,windX:number,windZ:number) {
-    const positions = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * span;
-      positions[i * 3 + 1] = Math.random() * height;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * span;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const mat = new THREE.PointsMaterial({
-      map: this.textures.snowflake,
-      color: 0xffffff,
-      size,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-    });
-    const volume={value:new THREE.Vector2(span,height)};
-    const velocity={value:new THREE.Vector3(windX,-fallSpeed,windZ)};
-    // Keep standard point sizing, texture blending and fog. Move only the particle positions on the GPU.
-    mat.onBeforeCompile=shader=>{
-      shader.uniforms.snowClock=this.snowClock;
-      shader.uniforms.snowVolume=volume;
-      shader.uniforms.snowVelocity=velocity;
-      shader.vertexShader=`
-        uniform float snowClock;
-        uniform vec2 snowVolume;
-        uniform vec3 snowVelocity;
-      `+shader.vertexShader.replace('#include <begin_vertex>',`
-        float phase=float(gl_VertexID)*2.1;
-        vec3 drift=position+snowClock*snowVelocity;
-        drift.x+=sin(snowClock*1.15+phase)*1.1;
-        drift.z+=cos(snowClock*.95+phase)*1.1;
-        vec3 sizeOfVolume=snowVolume.xyx;
-        vec3 volumeOrigin=cameraPosition-vec3(snowVolume.x*.5,4.0,snowVolume.x*.5);
-        volumeOrigin.y=max(.15,volumeOrigin.y);
-        vec3 transformed=volumeOrigin+mod(drift-volumeOrigin,sizeOfVolume);
-      `);
-    };
-    this.disposables.push(geo, mat);
-    const points = new THREE.Points(geo, mat);
-    points.frustumCulled = false;
-    return points;
-  }
-
   private updateRouteMesh(points: P[] | null) {
     const key = points ? `${points.length}:${points[0]?.join(',')}:${points[points.length - 1]?.join(',')}` : '';
     if (key === this.routeKey) return;
@@ -3725,7 +3378,7 @@ export class ThreeRenderer {
     let playerCarPitch = 0;
     for (const car of state.cars) {
       activeCarIds.add(car.id);
-      const inst = this.getOrCreateCar(car);
+      const inst = this.vehiclePool.getOrCreate(car);
       inst.root.visible = car.visible !== false;
       inst.root.position.set(car.x, car.y, car.z);
       inst.root.rotation.y = -car.yaw;
@@ -3764,9 +3417,7 @@ export class ThreeRenderer {
     } else {
       this.tofasCockpit.root.visible = false;
     }
-    for (const [id, inst] of this.carPool) {
-      if (!activeCarIds.has(id)) inst.root.visible = false;
-    }
+    this.vehiclePool.hideInactive(activeCarIds);
 
     // Update ESTRAM tram
     this.tramGroup.visible = state.tram.length === 5&&state.tram.some(t=>Math.hypot(t.x-state.playerX,t.z-state.playerZ)<(mobile?[110,145,190][state.quality]||145:[135,190,310][state.quality]||190));
@@ -3851,10 +3502,16 @@ export class ThreeRenderer {
       const visible=active||Math.hypot(state.playerX-station.dock[0],state.playerZ-station.dock[1])<190;
       model.boat.visible=model.pier.visible=visible;
       if(!visible)continue;
-      const p=gondolaPose(active?state.gondolaTime:0,station);
-      model.boat.position.set(p.x,.048+Math.sin(state.clock*1.7)*.026,p.z);
-      model.boat.rotation.y=-p.yaw;
-      if(active)passengerHeight=model.boat.position.y;
+      const bob = .048 + Math.sin(state.clock * 1.7) * .026;
+      if (active) {
+        model.boat.position.set(state.playerX, bob, state.playerZ);
+        model.boat.rotation.y = -state.actorYaw;
+        passengerHeight = bob;
+      } else {
+        const p = gondolaPose(0, station);
+        model.boat.position.set(p.x, bob, p.z);
+        model.boat.rotation.y = -p.yaw;
+      }
     }
     this.woman.root.visible = state.showWoman;
     if (state.showWoman) {
@@ -3940,6 +3597,7 @@ export class ThreeRenderer {
     this.tasteStops?.dispose();
     this.sumer78?.dispose();
     this.kareKahve?.dispose();
+    this.vehiclePool.dispose();
     this.tofasCockpit.dispose();
     this.odunpazariLights?.dispose();
     this.centerNewYearLights?.dispose();
