@@ -584,9 +584,10 @@ export function buildLandmarks(scene:T.Scene,data:MapData,resources:{dispose():v
     }
     const roofShape=new T.Shape(roofOuter);
     roofShape.holes.push(new T.Path(roofInner.reverse()));
-    const roofGeo=new T.ExtrudeGeometry(roofShape,{depth:2.2,bevelEnabled:false});
+    const roofHeight=centralLandmarks.stadyum.height;
+    const roofGeo=new T.ExtrudeGeometry(roofShape,{depth:roofHeight-23,bevelEnabled:false});
     roofGeo.rotateX(Math.PI/2);
-    parts.add(roofGeo,roofTop,place(stadium,0,25.2,0));
+    parts.add(roofGeo,roofTop,place(stadium,0,roofHeight,0));
 
     // Red-black outer roof fascia rim & inner tension ring
     for(let i=0;i<seg;i++){

@@ -1,3 +1,5 @@
+import {FrameBudget,pixelRatio} from './FrameBudget';
+import {crossingStripes,tramShelters} from './StreetDetails';
 import * as THREE from 'three';
 import {buildLandmarks} from './CityLandmarks';
 import {buildCivicLandmarks} from './CityCivicLandmarks';
@@ -536,7 +538,7 @@ export class ThreeRenderer {
   staticCells:StaticCell[]=[];
   cullX=Infinity;cullZ=Infinity;cullAt=0;cullRadius=0;
   private readonly mobileQuery:MediaQueryList;
-  viewportWidth=0;viewportHeight=0;viewportRatio=0;frameAt=0;frameMs=20;resolutionScale=1;autoAt=0;
+  viewportWidth=0;viewportHeight=0;viewportRatio=0;private budget=new FrameBudget();
   performanceStats={fps:0,drawCalls:0,triangles:0,pixelRatio:1};
   googleTiles: TilesRenderer | null = null;
   googleCredits: HTMLDivElement | null = null;
@@ -1120,12 +1122,12 @@ export class ThreeRenderer {
     // 4. Roads, Raised Sidewalks with Curbs, Cobblestone Plazas & Bridges
     const asphaltB = new GeoBuilder();
     const threeLaneAsphaltB = new GeoBuilder();
-    const museumCyclewayB = new GeoBuilder();
+    const cyclewayB = new GeoBuilder();
     const pavingB = new GeoBuilder();
     const sidewalkB = new GeoBuilder();
     const curbB = new GeoBuilder();
     const crossingB = new GeoBuilder();
-    const museumBoulevard = data.roads.filter(road=>[274650363,372823946].includes(road.id));
+    const world=sharedSpatial(data);
     const bridgeRailMatrices: THREE.Matrix4[] = [];
     const bridgePostMatrices: THREE.Matrix4[] = [];
 
@@ -1176,17 +1178,10 @@ export class ThreeRenderer {
       addFittedRibbon(sidewalkB, line, road.width, pedestrian ? 0.3 : 1.4, baseY - 0.012, 2, 5, road.bridge ? 0.45 : 0.09, pedestrian ? undefined : curbB);
 
       if (pedestrian) {
-        const isMuseumCycleway=[1155364589,1155364591].includes(road.id);
-        addFittedRibbon(isMuseumCycleway?museumCyclewayB:pavingB, line, road.width, 0, baseY + 0.02, Math.max(1, Math.round(road.width / 2.2)), 4.5);
-        if(road.tags['crossing:markings']==='zebra' && road.points.some(p=>distance(p,[-504,1235])<140)){
-          const crossingLength=length(road.points);
-          for(let offset=.42;offset<crossingLength-.42;offset+=.82){
-            const a=sample(road.points,offset-.22), b=sample(road.points,offset+.22);
-            const p:P=[(a.x+b.x)/2,(a.z+b.z)/2];
-            if(museumBoulevard.some(lane=>nearPath(p,lane.points)<lane.width/2-.3)){
-              addRoadRibbon(crossingB,[[a.x,a.z],[b.x,b.z]],3,.087,1,1);
-            }
-          }
+        const isCycleway=road.type==='cycleway';
+        addFittedRibbon(isCycleway?cyclewayB:pavingB, line, road.width, 0, baseY + 0.02, Math.max(1, Math.round(road.width / 2.2)), 4.5);
+        for(const stripe of crossingStripes(road,world)){
+          addRoadRibbon(crossingB,stripe,Math.max(2.4,Math.min(3,road.width)),.092,1,1);
         }
       } else {
         const threeLane=road.tags.oneway==='yes'&&road.tags.lanes==='3';
@@ -1264,10 +1259,10 @@ export class ThreeRenderer {
       this.disposables.push(threeLaneMat);
       this.addMesh(threeLaneAsphaltB.toGeometry(),threeLaneMat,false,true, true);
     }
-    if(museumCyclewayB.pos.length){
+    if(cyclewayB.pos.length){
       const cyclewayMat=new THREE.MeshStandardMaterial({color:0x668c91,roughness:.9});
       this.disposables.push(cyclewayMat);
-      this.addMesh(museumCyclewayB.toGeometry(),cyclewayMat,false,true, true);
+      this.addMesh(cyclewayB.toGeometry(),cyclewayMat,false,true, true);
     }
     this.addMesh(pavingB.toGeometry(), pavingMat, false, true, true);
     this.addMesh(sidewalkB.toGeometry(), sidewalkMat, false, true, true);
@@ -1318,7 +1313,11 @@ export class ThreeRenderer {
     // 6. Eskişehir Buildings (4 PBR Facade Styles + Commercial Ground Floors + 3D Balconies + Sloped Terracotta Roofs)
     // Detect Masal Şatosu in Sazova Park so we replace its flat OSM box with a dedicated 3D fairy-tale castle!
     const hubs = landmarks.map(l => project(l.lat, l.lon));
-    const distHub = (x: number, z: number) => Math.min(...hubs.map(([hx, hz]) => Math.hypot(x - hx, z - hz)));
+    const distHub = (x:number,z:number) => {
+      let nearest=Infinity;
+      for(const [hx,hz] of hubs)nearest=Math.min(nearest,(x-hx)**2+(z-hz)**2);
+      return Math.sqrt(nearest);
+    };
     const sazovaRef = project(39.7654, 30.471);
     const hasSazova = sazovaRef[0] > b[0] && sazovaRef[0] < b[2] && sazovaRef[1] > b[1] && sazovaRef[1] < b[3];
     let castlePos: P | null = hasSazova ? sazovaRef : null;
@@ -1854,7 +1853,7 @@ export class ThreeRenderer {
   }
 
   private buildTramStops(data: MapData) {
-    const stops = (data.stops || []).slice(0, 40);
+    const stops = tramShelters(data);
     if (!stops.length) return;
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x26323a, roughness: 0.4, metalness: 0.7 });
     const orangeMat = new THREE.MeshStandardMaterial({ color: 0xe85a14, roughness: 0.35 });
@@ -1876,25 +1875,13 @@ export class ThreeRenderer {
     const faceGeo = new THREE.PlaneGeometry(3.32, 0.52);
     this.disposables.push(postGeo, roofGeo, backGeo, benchGeo, headerGeo, faceGeo);
 
+    const stripeGeo=new THREE.BoxGeometry(1.74,.1,5.24);
+    this.disposables.push(stripeGeo);
+    const signs=new Map<string,THREE.MeshStandardMaterial>();
     for (const stop of stops) {
-      // Align stop parallel to nearest tram track
-      let yaw = 0;
-      let best = Infinity;
-      for (const t of data.trams) {
-        const d = nearPath([stop.x, stop.z], t.points);
-        if (d < best) {
-          best = d;
-          for (let i = 1; i < t.points.length; i++) {
-            if (segmentDistance([stop.x, stop.z], t.points[i - 1], t.points[i]) <= d + 0.5) {
-              yaw = Math.atan2(t.points[i][0] - t.points[i - 1][0], -(t.points[i][1] - t.points[i - 1][1]));
-              break;
-            }
-          }
-        }
-      }
       const g = new THREE.Group();
       g.position.set(stop.x, 0.08+this.terrainHeight(stop.x,stop.z), stop.z);
-      g.rotation.y = -yaw;
+      g.rotation.y = -stop.yaw;
 
       for (const zz of [-2.4, 0, 2.4]) {
         const p = new THREE.Mesh(postGeo, frameMat);
@@ -1907,9 +1894,8 @@ export class ThreeRenderer {
       roof.castShadow = true;
       g.add(roof);
 
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.1, 5.24), orangeMat);
+      const stripe = new THREE.Mesh(stripeGeo, orangeMat);
       stripe.position.set(0, 2.86, 0);
-      this.disposables.push(stripe.geometry);
       g.add(stripe);
 
       const back = new THREE.Mesh(backGeo, glassMat);
@@ -1920,15 +1906,13 @@ export class ThreeRenderer {
       bench.position.set(-0.35, 0.35, 0);
       g.add(bench);
 
-      const tex = createTramStopTexture(stop.name);
-      const signMat = new THREE.MeshStandardMaterial({
-        map: tex,
-        emissive: 0xffffff,
-        emissiveMap: tex,
-        emissiveIntensity: 0.35,
-        roughness: 0.35,
-      });
-      this.disposables.push(tex, signMat);
+      let signMat=signs.get(stop.name);
+      if(!signMat){
+        const tex=createTramStopTexture(stop.name);
+        signMat=new THREE.MeshStandardMaterial({map:tex,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:.35,roughness:.35});
+        this.disposables.push(tex,signMat);
+        signs.set(stop.name,signMat);
+      }
 
       const box = new THREE.Mesh(headerGeo, frameMat);
       box.position.set(0.75, 2.6, 0);
@@ -2577,9 +2561,8 @@ export class ThreeRenderer {
     const pines: [number, number, number][] = [];
     const poplars: [number, number, number][] = [];
     const seen = new Set<string>();
-    const hubs = landmarks.map(l => project(l.lat, l.lon));
     const kanlikavak = project(39.7693, 30.4958);
-    const nearHub = (x: number, z: number) => Math.min(...hubs.map(([hx, hz]) => Math.hypot(x - hx, z - hz)));
+    const nearHub=landmarkDistance();
     const hash = (x: number, z: number) => ((Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 43758.5453) % 1);
     const totalCount = () => pines.length + poplars.length;
 
@@ -2632,8 +2615,7 @@ export class ThreeRenderer {
         const p0 = park[0];
         return p0 && Math.hypot(p0[0] - kanlikavak[0], p0[1] - kanlikavak[1]) >= 1150;
       })
-      .sort((a, b) => nearHub(a[0][0], a[0][1]) - nearHub(b[0][0], b[0][1]))
-      .slice(0, 110);
+      .sort((a, b) => nearHub(a[0]) - nearHub(b[0]));
 
     const fillPoly = (poly: P[], step: number, cell: number, preferPoplar: boolean, perPolyCap: number, maxTotal: number, clearingChance: number) => {
       const ring = buildingOutline(poly);
@@ -2645,6 +2627,7 @@ export class ThreeRenderer {
         minZ = Math.min(minZ, pt[1]);
         maxZ = Math.max(maxZ, pt[1]);
       }
+      if(totalCount()>=maxTotal)return;
       let added = 0;
       for (let x = minX + 3; x < maxX - 3 && added < perPolyCap; x += step) {
         for (let z = minZ + 3; z < maxZ - 3 && added < perPolyCap; z += step) {
@@ -2667,12 +2650,18 @@ export class ThreeRenderer {
       tryAdd(x, z, 3.2, false, MAX_TREES);
     }
 
+    // Reserve coverage for smaller parks before filling large roadside corridors.
+    for(const park of otherParks){
+      fillPoly(park,16,4.5,false,6,15500,.18);
+    }
+
     // 4. Boulevard, avenue & neighborhood street trees BEFORE woods so streets across all districts stay green!
     const streetTreeRoads = data.roads
       .filter(r => !r.bridge && r.width >= 5.5 && length(r.points) > 40 && ['primary', 'secondary', 'tertiary', 'pedestrian', 'residential'].includes(r.type))
-      .sort((a, p) => (p.width - a.width) || (nearHub(a.points[0][0], a.points[0][1]) - nearHub(p.points[0][0], p.points[0][1])))
+      .sort((a, p) => (p.width - a.width) || (nearHub(a.points[0]) - nearHub(p.points[0])))
       .slice(0, 750);
     for (const road of streetTreeRoads) {
+      if(totalCount()>=18500)break;
       const len = length(road.points);
       const off = road.width / 2 + 1.85;
       const step = road.width >= 8 ? 20 : 28;
@@ -2686,14 +2675,14 @@ export class ThreeRenderer {
     }
 
     // 5. Other city parks (Sazova, Adalar, Kentpark, Dede Korkut, neighborhood parks)
-    for (const park of otherParks) {
+    for (const park of otherParks.slice(0,110)) {
       fillPoly(park, 10.5, 4.5, false, 200, MAX_TREES, 0.24);
     }
 
     // 6. Real OSM woods / forests / groves (capped per polygon so no single forest starves the city)
     const sortedWoods = (data.woods || [])
       .slice()
-      .sort((a, b) => nearHub(a[0][0], a[0][1]) - nearHub(b[0][0], b[0][1]));
+      .sort((a, b) => nearHub(a[0]) - nearHub(b[0]));
     for (const wood of sortedWoods) {
       fillPoly(wood, 9.2, 4.2, false, 220, MAX_TREES, 0.05);
     }
@@ -2805,12 +2794,12 @@ export class ThreeRenderer {
     const benches: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
 
-    const hubs = landmarks.map(l => project(l.lat, l.lon));
-    const nearHub = (x: number, z: number) => Math.min(...hubs.map(([hx, hz]) => Math.hypot(x - hx, z - hz)));
+    const nearHub=landmarkDistance();
     const lampRoads = data.roads
       .filter(r => r.name && length(r.points) > 35 && !r.bridge)
-      .sort((a, p) => nearHub(a.points[0][0], a.points[0][1]) - nearHub(p.points[0][0], p.points[0][1]))
-      .slice(0, 140);
+      .sort((a, p) => nearHub(a.points[0]) - nearHub(p.points[0]))
+      .slice(0, 600);
+    const streets=sharedSpatial(data).roads;
     for (const road of lampRoads) {
       const len = length(road.points);
       for (let d = 14; d < len; d += 38) {
@@ -2818,6 +2807,7 @@ export class ThreeRenderer {
         const off = road.width / 2 + 1.05;
         const x = p.x + Math.cos(p.yaw) * off;
         const z = p.z + Math.sin(p.yaw) * off;
+        if(streets.query(x,z,1).some(s=>s.road!==road&&segmentDistance([x,z],s.a,s.b)<s.road.width/2+.45))continue;
         if (this.blockedBuilding(x, z, 0.35, data.buildings)) continue;
         if (this.inWater(x, z, 0.4, data)) continue;
 
@@ -3314,14 +3304,11 @@ export class ThreeRenderer {
   render(state: RenderFrameState) {
     const canvas = this.renderer.domElement;
     this.updateJet(state);
-    const now=performance.now();if(this.frameAt){const sample=Math.min(100,Math.max(0,now-this.frameAt));this.frameMs=this.frameMs*.9+sample*.1;}this.frameAt=now;
-    if(this.reelsCapture){this.resolutionScale=1.0;}
-    else if(now-this.autoAt>650){if(this.frameMs>23)this.resolutionScale=Math.max(.56,this.resolutionScale-.075);else if(this.frameMs<17.5)this.resolutionScale=Math.min(.92,this.resolutionScale+.012);this.autoAt=now;}
-    const mobile=this.mobileQuery.matches;
-    const qualityDpr=this.reelsCapture?2.0:mobile?[.68,.82,.98][state.quality]||.82:[.72,.84,Math.min(1.15,window.devicePixelRatio||1)][state.quality]||.84;
-    const dpr = qualityDpr*this.resolutionScale;
+    const now=performance.now(),mobile=this.mobileQuery.matches;
+    if(!this.reelsCapture)this.budget.update(now,mobile);
     const w = Math.max(1, canvas.clientWidth || 1280);
     const h = Math.max(1, canvas.clientHeight || 720);
+    const dpr=this.reelsCapture?2:pixelRatio(w,h,window.devicePixelRatio||1,mobile,state.quality,this.budget.scale);
     if (w!==this.viewportWidth || h!==this.viewportHeight || dpr!==this.viewportRatio) {
       this.viewportWidth=w;this.viewportHeight=h;this.viewportRatio=dpr;
       this.renderer.setDrawingBufferSize(w,h,dpr);
@@ -3331,7 +3318,7 @@ export class ThreeRenderer {
 
     if (state.quality !== this.lastQuality) {
       this.lastQuality = state.quality;
-      const shadowSize = 1024;
+      const shadowSize = mobile?768:1536;
       this.renderer.shadowMap.enabled=state.quality===2;this.sun.castShadow=state.quality===2;
       if (this.sun.shadow.mapSize.x !== shadowSize) {
         this.sun.shadow.mapSize.set(shadowSize, shadowSize);
@@ -3644,7 +3631,7 @@ export class ThreeRenderer {
 
     if (this.googleTiles || this.localWorldHidden) this.applyGoogleOverlay();
     this.renderer.render(this.scene, this.camera);
-    this.performanceStats={fps:Math.round(1000/Math.max(1,this.frameMs)),drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:Number(dpr.toFixed(2))};
+    this.performanceStats={fps:Math.round(1000/Math.max(1,this.budget.ms)),drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,pixelRatio:Number(dpr.toFixed(2))};
   }
 
   dispose() {
@@ -3667,4 +3654,19 @@ export class ThreeRenderer {
     for (const d of this.disposables) d.dispose();
     this.renderer.dispose();
   }
+}
+
+function landmarkDistance(){
+    const hubs = landmarks.map(l => project(l.lat, l.lon));
+    const hubDistances=new Map<P,number>();
+    const nearHub=(point:P)=>{
+      let d=hubDistances.get(point);
+      if(d===undefined){
+        d=Infinity;
+        for(const [x,z] of hubs)d=Math.min(d,(point[0]-x)**2+(point[1]-z)**2);
+        hubDistances.set(point,d);
+      }
+      return d;
+    };
+    return nearHub;
 }

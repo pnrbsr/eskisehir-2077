@@ -245,15 +245,24 @@ if(process.argv.includes('--pilot')){
     }
   }
   const rider=Object.assign(Object.create(City.prototype),{
-    x:gondolaDock[0],z:gondolaDock[1],gondolaStops:gondolaStations(map),keys:new Set(),clock:0,
+    mapData:map,x:gondolaDock[0],z:gondolaDock[1],gondolaStops:gondolaStations(map),keys:new Set(),clock:0,
     restreamActors(){},updateTraffic(){},checkGuideVisits(){},refreshDestination(){},
   });
   rider.action('e');
   assert(rider.onGondola,'Interact boards at the dock');
+  assert(rider.gondolaManual);
+  rider.keys.add('w');
+  rider.update(.1);
+  assert(rider.speed>0&&water.inWater(rider.x,rider.z,0));
+  rider.keys.clear();
+  rider.action('e');
+  assert(!rider.onGondola,'Manual disembark returns to a dock');
+  rider.action('e');
+  rider.toggleGondolaMode();
+  assert(!rider.gondolaManual);
   rider.update(1);
   assert(rider.speed>0&&rider.x<gondolaDock[0]);
-  rider.action('e');
-  assert(rider.onGondola,'Passengers stay on board until docking');
+  assert(rider.onGondola,'Automatic tour continues until docking');
   rider.update(gondolaDuration);
   assert(!rider.onGondola);
   assert.deepEqual([rider.x,rider.z],gondolaDock);
@@ -309,7 +318,7 @@ if(process.argv.includes('--pilot')){
   }
   for(const {sight,poiId} of guideStops)if(sight){
     assert(loadedMap.pois.some(p=>p.id===poiId));
-    assert(!loadedGame.staticCollides(sight.frontX,sight.frontZ,.45));
+    assert(!loadedGame.staticCollides(sight.frontX,sight.frontZ,.45),String(poiId));
     for(const drive of [true,false])assert(findStreetRoute(loadedMap,start,[sight.frontX,sight.frontZ],drive));
   }
   const {esparkChimney} = load('LocalPlaces');
@@ -322,13 +331,13 @@ if(process.argv.includes('--pilot')){
   const {Scene,Box3}=require('three');
   const scene=new Scene(),resources=[];
   const originalDocument=global.document;
-  global.document={createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){}})})};
+  global.document={createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){},beginPath(){},arc(){},fill(){},stroke(){},lineTo(){},moveTo(){}})})};
   try{
     const {buildLandmarks}=load('CityLandmarks');
     const buildings=loadedMap.buildings.filter(building=>landmarks.has(building.id));
     buildLandmarks(scene,{...loadedMap,buildings,pois:[],roads:[],terrain:undefined},resources);
     const solids=scene.children.filter(mesh=>mesh.material?.vertexColors);
-    assert.equal(solids.length,3,'Each central landmark needs its own batch for culling');
+    assert.equal(solids.length,centralPlaces.length,'Each central landmark needs its own batch for culling');
     for(const [i,place] of centralPlaces.entries()){
       const [x,z]=place.position;
       const bounds=new Box3().setFromObject(solids[i]);

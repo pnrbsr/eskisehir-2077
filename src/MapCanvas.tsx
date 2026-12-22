@@ -12,7 +12,12 @@ const neighborhoodRadius=750;
 function basemap(data:MapData){const saved=bitmaps.get(data);if(saved)return saved;const b=data.bounds,scale=3072/Math.max(b[2]-b[0],b[3]-b[1]),canvas=document.createElement('canvas');canvas.width=Math.ceil((b[2]-b[0])*scale);canvas.height=Math.ceil((b[3]-b[1])*scale);const g=canvas.getContext('2d')!;g.fillStyle='#e7eceb';g.fillRect(0,0,canvas.width,canvas.height);g.setTransform(scale,0,0,scale,-b[0]*scale,-b[1]*scale);g.lineCap='round';g.lineJoin='round';
 const path=(points:P[],close=false)=>{g.beginPath();points.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));if(close)g.closePath();};
 for(const poly of data.parks||[]){path(poly,true);g.fillStyle='#cde0cb';g.fill();}for(const poly of data.waters){path(poly,true);g.fillStyle='#79b9ce';g.fill();}for(const river of data.rivers){path(river.points);g.strokeStyle='#79b9ce';g.lineWidth=river.width;g.stroke();}for(const island of data.waterIslands??[]){path(island,true);g.fillStyle='#e4eaec';g.fill();}
-g.fillStyle='#aeb9b7';for(const building of data.buildings){path(building.points,true);g.fill();}g.strokeStyle='#fff';for(const road of data.roads){path(road.points);g.lineWidth=Math.max(1.7,road.width*.65);g.stroke();}g.strokeStyle='#dc792f';g.lineWidth=1.5;for(const tram of data.trams){path(tram.points);g.stroke();}const value={canvas,scale};bitmaps.set(data,value);return value;}
+g.fillStyle='#aeb9b7';for(const building of data.buildings){path(building.points,true);g.fill();}for(const road of data.roads){
+  path(road.points);
+  g.strokeStyle=road.type==='cycleway'?'#398785':'#fff';
+  g.lineWidth=Math.max(1.7,road.width*.65);
+  g.stroke();
+}g.strokeStyle='#dc792f';g.lineWidth=1.5;for(const tram of data.trams){path(tram.points);g.stroke();}const value={canvas,scale};bitmaps.set(data,value);return value;}
 
 export function CityOverview({state,data,onGo}:{state:State;data:MapData;onGo:(lat:number,lon:number,name:string)=>void}){
   const districts=useMemo(()=>(data.places??[]).filter(p=>['suburb','neighbourhood','quarter'].includes(p.type))
@@ -39,12 +44,26 @@ function MapCanvas({state,data,large=false,focus}:{state:State;data:MapData;larg
 useEffect(()=>{const canvas=ref.current!;let bitmap:Bitmap|null=null;const draw=()=>{bitmap??=basemap(data);const s=current.current,b=data.bounds,w=canvas.clientWidth||200,h=canvas.clientHeight||200,dpr=Math.min(1.5,window.devicePixelRatio||1);if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}const g=canvas.getContext('2d')!;g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#e7eceb';g.fillRect(0,0,w,h);const view=focus?[focus.x-neighborhoodRadius,focus.z-neighborhoodRadius,focus.x+neighborhoodRadius,focus.z+neighborhoodRadius]:large?b:[s.x-85,s.z-85,s.x+85,s.z+85],k=Math.min(w/(view[2]-view[0]),h/(view[3]-view[1])),ox=(w-(view[2]-view[0])*k)/2,oy=(h-(view[3]-view[1])*k)/2;
 const x0=Math.max(view[0],b[0]),z0=Math.max(view[1],b[1]),x1=Math.min(view[2],b[2]),z1=Math.min(view[3],b[3]);if(x1>x0&&z1>z0)g.drawImage(bitmap.canvas,(x0-b[0])*bitmap.scale,(z0-b[1])*bitmap.scale,(x1-x0)*bitmap.scale,(z1-z0)*bitmap.scale,ox+(x0-view[0])*k,oy+(z0-view[1])*k,(x1-x0)*k,(z1-z0)*k);
 g.translate(ox-view[0]*k,oy-view[1]*k);g.scale(k,k);const point=(x:number,z:number,r:number,color:string)=>{g.beginPath();g.arc(x,z,r/k,0,Math.PI*2);g.fillStyle=color;g.fill();};const line=(points:P[],color:string,width:number)=>{if(points.length<2)return;g.beginPath();points.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.strokeStyle=color;g.lineWidth=width/k;g.stroke();};const label=(x:number,z:number,text:string,color:string)=>{g.font='bold '+(large?10:8)/k+'px Arial';g.lineWidth=3/k;g.strokeStyle='#f8fbf6';g.strokeText(text,x+7/k,z+3/k);g.fillStyle=color;g.fillText(text,x+7/k,z+3/k);};
-if(focus){
+if(focus||!large){
   g.beginPath();
   g.rect(view[0],view[1],view[2]-view[0],view[3]-view[1]);
   g.clip();
+  const labels:P[]=[],seen=new Set<string>();
+  for(const stop of data.stops??[]){
+    if(stop.x<view[0]||stop.x>view[2]||stop.z<view[1]||stop.z>view[3])continue;
+    point(stop.x,stop.z,4,'#fff');
+    point(stop.x,stop.z,2.6,'#b65316');
+    if(seen.has(stop.name)||labels.some(([x,z])=>Math.abs(x-stop.x)<110/k&&Math.abs(z-stop.z)<16/k))continue;
+    if(stop.x+stop.name.length*6/k>view[2])continue;
+    label(stop.x,stop.z,stop.name,'#8b3a0a');
+    labels.push([stop.x,stop.z]);
+    seen.add(stop.name);
+  }
+  if(focus){
+  g.rect(view[0],view[1],view[2]-view[0],view[3]-view[1]);
+  g.clip();
   const segments=sharedSpatial(data).roads.query(focus.x,focus.z,neighborhoodRadius);
-  const seen=new Set<string>(),labels:P[]=[];
+
   const named=segments.filter(({road})=>road.name).sort((a,b)=>b.road.width-a.road.width);
   for(const {a,b,road} of named){
     const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
@@ -55,11 +74,12 @@ if(focus){
     seen.add(road.name);
   }
 }
+}
 if(large)for(const lm of landmarks){const [x,z]=project(lm.lat,lm.lon);point(x,z,4,'#245e8e');if(!focus)label(x,z,lm.name,'#245e8e');}for(const stop of guideStops){const [x,z]=project(stop.lat,stop.lon);point(x,z,large?4:2.8,s.visitedGuides?.includes(stop.id)?'#337957':'#ae4b38');if(large&&!focus)label(x,z,stop.name,'#8e4d37');}
 for(const station of gondolaStations(data)){
   point(...station.dock,large?4:3,'#008782');
 }
 for(const p of missions)point(p.x,p.z,large?3:2.3,'#7ba3a1');if(s.target){line(s.target.route,'#087c82',large?2.5:1.7);point(s.target.x,s.target.z,large?5:4,'#087c82');}if(s.activity?.race){line(s.activity.race.route,'#d58e20',large?3:2);if(s.activity.race.next)point(...s.activity.race.next,large?5:4,'#e4ad31');}
-const visited=new Set(s.discovered);for(const p of data.pois)if(visited.has(p.id))point(p.x,p.z,large?2.5:1.8,'#bc7836');point(s.carX,s.carZ,large?4:3.2,'#dd8b20');g.save();g.translate(s.x,s.z);g.rotate(s.yaw);g.beginPath();g.moveTo(0,-6/k);g.lineTo(4/k,5/k);g.lineTo(0,2/k);g.lineTo(-4/k,5/k);g.closePath();g.fillStyle='#153d55';g.strokeStyle='#fff';g.lineWidth=1/k;g.fill();g.stroke();g.restore();};redraw.current=draw;const observer=new ResizeObserver(draw);observer.observe(canvas);draw();return()=>{observer.disconnect();redraw.current=()=>{}};},[data,large,focus]);
+const visited=new Set(s.discovered);for(const p of large?data.pois:sharedSpatial(data).places.query(s.x,s.z,85))if(visited.has(p.id))point(p.x,p.z,large?2.5:1.8,'#bc7836');point(s.carX,s.carZ,large?4:3.2,'#dd8b20');g.save();g.translate(s.x,s.z);g.rotate(s.yaw);g.beginPath();g.moveTo(0,-6/k);g.lineTo(4/k,5/k);g.lineTo(0,2/k);g.lineTo(-4/k,5/k);g.closePath();g.fillStyle='#153d55';g.strokeStyle='#fff';g.lineWidth=1/k;g.fill();g.stroke();g.restore();};redraw.current=draw;const observer=new ResizeObserver(draw);observer.observe(canvas);draw();return()=>{observer.disconnect();redraw.current=()=>{}};},[data,large,focus]);
 useEffect(()=>redraw.current(),[state]);return <canvas ref={ref} className="radar-svg" role="img" aria-label={focus?focus.name+' mahalle haritası':'Eskişehir haritası, araç ve seçili rota'}/>;}
 export default memo(MapCanvas);

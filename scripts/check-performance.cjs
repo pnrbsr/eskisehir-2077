@@ -96,3 +96,22 @@ assert(!caller.playerBodyBlocked(caller.carBody()));
 caller.action('v');
 assert(caller.driving&&caller.x===caller.car.x&&caller.z===caller.car.z);
 console.log('PASS: downtown pickup, blocked arrival, alternate parking and entry');
+const {tramShelters,crossingStripes}=load('StreetDetails');
+const shelters=tramShelters(data);
+const marked=data.roads.filter(r=>crossingStripes(r,spatial).length);
+console.log('Street coverage',shelters.length,new Set(shelters.map(s=>s.name)).size,marked.length);
+assert(shelters.length>40);
+for(const s of shelters){
+  assert(data.trams.every(t=>md.nearPath([s.x,s.z],t.points)>=2.6));
+  assert(!spatial.blockedBuilding(s.x,s.z,1));
+}
+assert(marked.length>2&&marked.every(r=>r.tags.crossing!=='unmarked'));
+const {FrameBudget,pixelRatio}=load('FrameBudget');
+const budget=new FrameBudget();
+let now=0;
+for(let i=0;i<180;i++)budget.update(now+=40,true);
+assert.equal(budget.scale,.6);
+for(let i=0;i<1000;i++)budget.update(now+=16,true);
+assert.equal(budget.scale,1);
+assert.equal(pixelRatio(390,844,3,true,1,budget.scale),1.25);
+assert(pixelRatio(3840,2160,2,false,2,1)**2*3840*2160<=3800001);

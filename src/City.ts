@@ -298,9 +298,13 @@ notice(s:string){this.message=s;this.messageUntil=this.clock+4;}
 bindEvents(){const listen=(target:EventTarget,name:string,fn:EventListener)=>{target.addEventListener(name,fn);this.cleanup.push(()=>target.removeEventListener(name,fn))};
 listen(window,'keydown',((ev:KeyboardEvent)=>{if((ev.target as HTMLElement).matches('input,textarea'))return;const k=ev.key.toLowerCase();if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))ev.preventDefault();this.keys.add(k);if(!ev.repeat)this.action(k)}) as EventListener);
 listen(window,'keyup',((e:KeyboardEvent)=>{this.keys.delete(e.key.toLowerCase())}) as EventListener);listen(window,'blur',()=>{this.keys.clear();this.drag=false});
-listen(this.canvas,'pointerdown',((e:PointerEvent)=>{this.drag=true;this.lastPointer=[e.clientX,e.clientY];this.canvas.setPointerCapture(e.pointerId)}) as EventListener);
-listen(this.canvas,'pointerup',()=>this.drag=false);listen(this.canvas,'pointercancel',()=>this.drag=false);
-listen(this.canvas,'pointermove',((e:PointerEvent)=>{if(this.paused)return;const maxP=this.telescope?1.15:.55,scale=this.telescope?1/Math.max(1,this.telescopeZoom*.72):1;if(document.pointerLockElement===this.canvas){this.yaw+=e.movementX*.003*scale;this.pitch=Math.max(-.65,Math.min(maxP,this.pitch-e.movementY*.002*scale));}else if(this.drag){this.yaw+=(e.clientX-this.lastPointer[0])*.005*scale;this.pitch=Math.max(-.65,Math.min(maxP,this.pitch-(e.clientY-this.lastPointer[1])*.003*scale));this.lastPointer=[e.clientX,e.clientY];}}) as EventListener);
+let lookPointer:number|undefined;
+listen(this.canvas,'pointerdown',((e:PointerEvent)=>{
+  if(this.paused||this.drag)return;
+  lookPointer=e.pointerId;this.drag=true;this.lastPointer=[e.clientX,e.clientY];this.canvas.setPointerCapture(e.pointerId)}) as EventListener);
+const endLook=((e:PointerEvent)=>{if(e.pointerId===lookPointer){this.drag=false;lookPointer=undefined;}}) as EventListener;
+for(const event of ['pointerup','pointercancel','lostpointercapture'])listen(this.canvas,event,endLook);
+listen(this.canvas,'pointermove',((e:PointerEvent)=>{if(this.paused)return;const maxP=this.telescope?1.15:.55,scale=this.telescope?1/Math.max(1,this.telescopeZoom*.72):1;if(document.pointerLockElement===this.canvas){this.yaw+=e.movementX*.003*scale;this.pitch=Math.max(-.65,Math.min(maxP,this.pitch-e.movementY*.002*scale));}else if(this.drag&&lookPointer===e.pointerId){this.yaw+=(e.clientX-this.lastPointer[0])*.005*scale;this.pitch=Math.max(-.65,Math.min(maxP,this.pitch-(e.clientY-this.lastPointer[1])*.003*scale));this.lastPointer=[e.clientX,e.clientY];}}) as EventListener);
 listen(this.canvas,'wheel',((e:WheelEvent)=>{if(!this.telescope||this.paused)return;e.preventDefault();const factor=e.deltaY>0?0.84:1.19;this.telescopeZoom=Math.max(2.0,Math.min(25.0,this.telescopeZoom*factor));}) as EventListener);
 listen(this.canvas,'dblclick',()=>{Promise.resolve(this.canvas.requestPointerLock?.()).catch(()=>this.notice('Fareyi sürükleyerek de etrafa bakabilirsin.'))});
 }
@@ -459,7 +463,14 @@ frame(t:number){
     this.onFrameError(error);
   }
 }
+private pausedFrame=0;
 private drawFrame(t:number){
+  if(this.paused&&this.pausedFrame&&t-this.pausedFrame<250){
+    this.last=t;
+    this.raf=requestAnimationFrame(n=>this.frame(n));
+    return;
+  }
+  this.pausedFrame=this.paused?t:0;
   const elapsed=this.last?Math.max(0,(t-this.last)/1000):.016;
   const dt=Math.min(.05,elapsed);
   this.last=t;

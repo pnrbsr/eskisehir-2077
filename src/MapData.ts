@@ -1,3 +1,4 @@
+import {sights} from './Sights.ts';
 import {venues,attached,footprint,venueFootprintId,esparkChimney,centralLandmarksById} from './LocalPlaces.ts';
 import {validElevationGrid} from './Terrain.ts';
 import {centralLandmarks} from './LocalPlaces.ts';
@@ -302,6 +303,24 @@ if(buildings.some(b=>b.id===1061164222)&&buildings.some(b=>b.id===278687614)){
     if(id===-260037)p.tags.fixme='Yaklaşık konum';
     if(!attached.has(id)&&!buildings.some(b=>b.id===venueFootprintId(id)))
       buildings.push(footprint(venueFootprintId(id),x,z,yaw,w,4.6,z>1200));
+  }
+}
+// Fill only guide entries missing from the bundled city. Preserve source coordinates on import.
+if(buildings.some(b=>b.id===stadyum.id)){
+  const legacy=pois.find(p=>p.id===14214021);
+  for(let i=pois.length-1;i>=0;i--){
+    if([14214021,1066324699].includes(pois[i].id))pois.splice(i,1);
+  }
+  const [x,z]=stadyum.position;
+  if(!pois.some(p=>p.id===stadyum.id))pois.push({...legacy,id:stadyum.id,name:stadyum.name,x,z,type:'stadium'});
+}
+if(buildings.some(b=>b.id===207891035)){
+  const types=new Map<number,string>([[-260041,'library'],[-260050,'memorial'],[-260052,'attraction'],[1376629467,'neighbourhood']]);
+  for(const [id,,name,,x,z] of sights){
+    const type=types.get(id);
+    if(!type||pois.some(p=>p.id===id))continue;
+    if(x<data.bounds[0]||z<data.bounds[1]||x>data.bounds[2]||z>data.bounds[3])continue;
+    pois.push({id,name,x,z,type,tags:{source:'Eski?ehir 2077 ? ?ehir rehberi',fixme:'Yakla??k konum'}});
   }
 }
 const rivers=data.rivers.filter(r=>isSurfaceWaterway(r.tags??{})).map(river=>
