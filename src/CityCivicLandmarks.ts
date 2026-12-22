@@ -498,5 +498,185 @@ export function buildCivicLandmarks(
     root.add(totem);
   }
 
+  // =========================================================================
+  // 4. VECİHİ HÜRKUŞ HAVACILIK VE TEKNOLOJİ PARKI — [-1676, -1175]
+  //    Bespoke 3D Display Aircraft on Angled Pylon + Park Sign
+  // =========================================================================
+  {
+    let ax = -1676;
+    let az = -1175;
+    for (const [ox, oz] of [[0, 0], [10, 0], [-10, 0], [0, 10], [0, -10]]) {
+      if (!nearAnyRoad(ax + ox, az + oz, 4.5) && !spatial.blockedBuilding(ax + ox, az + oz, 4.5)) {
+        ax += ox;
+        az += oz;
+        break;
+      }
+    }
+    const ay = ground(ax, az);
+    const avGroup = new THREE.Group();
+    avGroup.position.set(ax, ay, az);
+
+    const jetMetalMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc9d2dc, roughness: 0.32, metalness: 0.72 }));
+    const canopyMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1b3048, roughness: 0.15, metalness: 0.85 }));
+    const redWingMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd62828, roughness: 0.45, metalness: 0.25 }));
+
+    // Concrete plaza pad & angled pylon
+    const pad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(5.5, 6.0, 0.4, 16)), stoneMat);
+    pad.position.y = 0.2;
+    pad.receiveShadow = true;
+    avGroup.add(pad);
+
+    const pylon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 4.6, 1.4)), darkMarbleMat);
+    pylon.position.set(0, 2.3, 0);
+    pylon.rotation.x = -0.22;
+    pylon.castShadow = true;
+    avGroup.add(pylon);
+
+    // Mounted display aircraft tilted upward in climb attitude
+    const plane = new THREE.Group();
+    plane.position.set(0, 4.6, 0.3);
+    plane.rotation.set(-0.24, 0.45, 0.08);
+
+    const fuselage = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.62, 10.5, 12)), jetMetalMat);
+    fuselage.rotation.x = Math.PI / 2;
+    fuselage.castShadow = true;
+    plane.add(fuselage);
+
+    const nose = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.42, 2.2, 12)), redWingMat);
+    nose.rotation.x = Math.PI / 2;
+    nose.position.z = 6.35;
+    plane.add(nose);
+
+    const cockpit = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.46, 10, 8)), canopyMat);
+    cockpit.scale.set(0.85, 0.75, 2.1);
+    cockpit.position.set(0, 0.42, 2.6);
+    plane.add(cockpit);
+
+    const mainWing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9.6, 0.18, 2.3)), jetMetalMat);
+    mainWing.position.set(0, -0.05, 0.4);
+    mainWing.castShadow = true;
+    plane.add(mainWing);
+
+    // Wingtip red markings
+    for (const side of [-1, 1]) {
+      const tip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.2, 2.1)), redWingMat);
+      tip.position.set(side * 4.25, -0.04, 0.4);
+      plane.add(tip);
+    }
+
+    const tailWing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 0.14, 1.15)), jetMetalMat);
+    tailWing.position.set(0, 0.15, -4.4);
+    plane.add(tailWing);
+
+    const fin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 2.2, 1.65)), redWingMat);
+    fin.position.set(0, 1.25, -4.35);
+    plane.add(fin);
+
+    avGroup.add(plane);
+
+    // Park entrance sign
+    const avSignTex = makeSignTexture(
+      'VECİHİ HÜRKUŞ HAVACILIK PARKI',
+      'TEPEBAŞI · HAVACILIK VE TEKNOLOJİ PARKI',
+      '#13293d',
+      '#e63946',
+      '#ffffff',
+      '#ffb703',
+    );
+    resources.push(avSignTex);
+    const avSignMat = trackMat(new THREE.MeshBasicMaterial({ map: avSignTex, side: THREE.DoubleSide }));
+    const avSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.2, 1.3)), avSignMat);
+    avSign.position.set(0, 2.2, 5.2);
+    avGroup.add(avSign);
+    root.add(avGroup);
+  }
+
+  // =========================================================================
+  // 5. ANADOLU ÜNİVERSİTESİ YUNUS EMRE KAMPÜSÜ GİRİŞ KAPISI — [-1627, -1765]
+  // =========================================================================
+  {
+    let ux = -1627;
+    let uz = -1765;
+    for (const [ox, oz] of [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12]]) {
+      if (!nearAnyRoad(ux + ox, uz + oz, 2.6) && !spatial.blockedBuilding(ux + ox, uz + oz, 2.2)) {
+        ux += ox;
+        uz += oz;
+        break;
+      }
+    }
+    const uy = ground(ux, uz);
+    const uniGroup = new THREE.Group();
+    uniGroup.position.set(ux, uy, uz);
+    const uniBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0f3b6e, roughness: 0.45, metalness: 0.25 }));
+
+    for (const px of [-3.4, 3.4]) {
+      const pillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.75, 5.4, 0.75)), uniBlueMat);
+      pillar.position.set(px, 2.7, 0);
+      pillar.castShadow = true;
+      uniGroup.add(pillar);
+    }
+    const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.8, 1.25, 0.85)), uniBlueMat);
+    lintel.position.set(0, 5.2, 0);
+    lintel.castShadow = true;
+    uniGroup.add(lintel);
+
+    const uniSignTex = makeSignTexture(
+      'ANADOLU ÜNİVERSİTESİ',
+      'YUNUS EMRE KAMPÜSÜ · ESKİŞEHİR',
+      '#0f3b6e',
+      '#ffffff',
+      '#ffffff',
+      '#9ec5fe',
+    );
+    resources.push(uniSignTex);
+    const uniSignMat = trackMat(new THREE.MeshBasicMaterial({ map: uniSignTex, side: THREE.DoubleSide }));
+    const uniSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.2, 1.65)), uniSignMat);
+    uniSign.position.set(0, 5.25, 0.46);
+    uniGroup.add(uniSign);
+    root.add(uniGroup);
+  }
+
+  // =========================================================================
+  // 6. PHASE 2 NEIGHBORHOOD, PARK & CIVIC TOTEMS
+  // =========================================================================
+  const phase2Totems: { title: string; sub: string; x: number; z: number; bg: string; border: string; accent: string }[] = [
+    { title: 'ESKİŞEHİR MİLLET BAHÇESİ', sub: 'MERKEZ · YEŞİL ALAN VE PARK', x: -527, z: 586, bg: '#1b4332', border: '#95d5b2', accent: '#b7e4c7' },
+    { title: 'DEDE KORKUT PARKI', sub: 'TÜRK DÜNYASI · VİŞNELİK / SÜMER', x: -1990, z: 1232, bg: '#1b4332', border: '#95d5b2', accent: '#b7e4c7' },
+    { title: 'TEPEBAŞI BELEDİYESİ', sub: 'HOŞNUDİYE · HİZMET BİNASI', x: -1522, z: -823, bg: '#1d3557', border: '#a8dadc', accent: '#f1faee' },
+    { title: 'CASSABA MODERN', sub: 'TEPEBAŞI · YAŞAM MERKEZİ', x: -1656, z: -878, bg: '#2b2d42', border: '#ef233c', accent: '#edf2f4' },
+    { title: 'ÖZDİLEK ESKİŞEHİR AVM', sub: 'HOŞNUDİYE · ALIŞVERİŞ MERKEZİ', x: -1825, z: -884, bg: '#003049', border: '#f77f00', accent: '#fcbf49' },
+    { title: 'VEGA OUTLET AVM', sub: 'ULUÖNDER · ÇAMLICA', x: -3462, z: -512, bg: '#240046', border: '#c77dff', accent: '#e0aaff' },
+    { title: 'ULUÖNDER · GÖLETLİ PARK', sub: 'ULUÖNDER MAHALLESİ', x: -2720, z: -748, bg: '#1b4332', border: '#74c69d', accent: '#b7e4c7' },
+    { title: 'BATIKENT MAHALLESİ', sub: 'BATIKENT PARKI · TEPEBAŞI', x: -4968, z: -1414, bg: '#1d3557', border: '#90e0ef', accent: '#caf0f8' },
+    { title: 'ÇAMLICA MAHALLESİ', sub: 'TEPEBAŞI · ESKİŞEHİR', x: -4898, z: -231, bg: '#2d3a3a', border: '#a3b18a', accent: '#dad7cd' },
+  ];
+
+  for (const spec of phase2Totems) {
+    let tx = spec.x;
+    let tz = spec.z;
+    for (const [ox, oz] of [[0, 0], [10, 0], [-10, 0], [0, 10], [0, -10], [14, 14]]) {
+      if (!nearAnyRoad(spec.x + ox, spec.z + oz, 2.4) && !spatial.blockedBuilding(spec.x + ox, spec.z + oz, 1.4)) {
+        tx = spec.x + ox;
+        tz = spec.z + oz;
+        break;
+      }
+    }
+    const ty = ground(tx, tz);
+    const tGroup = new THREE.Group();
+    tGroup.position.set(tx, ty, tz);
+
+    const post = new THREE.Mesh(totemPostGeo, darkMarbleMat);
+    post.position.y = 2.1;
+    tGroup.add(post);
+
+    const sTex = makeSignTexture(spec.title, spec.sub, spec.bg, spec.border, '#ffffff', spec.accent);
+    resources.push(sTex);
+    const sMat = trackMat(new THREE.MeshBasicMaterial({ map: sTex, side: THREE.DoubleSide }));
+    const board = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.6, 1.2)), sMat);
+    board.position.y = 3.9;
+    tGroup.add(board);
+    root.add(tGroup);
+  }
+
   scene.add(root);
 }

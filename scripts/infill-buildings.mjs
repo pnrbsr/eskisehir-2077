@@ -116,18 +116,22 @@ export function generateInfillBuildings(map) {
       const nx = -dz;
       const nz = dx;
 
-      // Phase 1 high-density urban core (Merkez, Odunpazarı, Akarbaşı, Vişnelik, Sümer / Kızılevler)
+      // Phase 1 (Merkez, Odunpazarı, Akarbaşı, Vişnelik, Sümer / Kızılevler)
+      // & Phase 2 (Bağlar, Yenibağlar, Anadolu Üniv., Uluönder, Batıkent, Çamlıca)
       const midX = (a[0] + b[0]) * 0.5;
       const midZ = (a[1] + b[1]) * 0.5;
       const distMid = Math.hypot(midX, midZ);
       const inPhase1Priority =
         distMid < 2400 ||
         (midX > -3400 && midX < -1700 && midZ > 900 && midZ < 2450);
+      const inPhase2Priority =
+        midX > -5600 && midX < -400 && midZ > -2250 && midZ < 650;
+      const inHighPriority = inPhase1Priority || inPhase2Priority;
 
-      // Only infill along secondary boulevards inside priority central districts
-      if (road.type === 'secondary' && !inPhase1Priority) continue;
+      // Only infill along secondary boulevards inside priority districts
+      if (road.type === 'secondary' && !inHighPriority) continue;
 
-      const step = inPhase1Priority ? 16 : 24;
+      const step = inPhase1Priority ? 16 : inPhase2Priority ? 18 : 24;
       const count = Math.floor((len - 8) / step);
       for (let k = 0; k <= count; k++) {
         const along = 8 + k * step + (rand() - 0.5) * 2.5;

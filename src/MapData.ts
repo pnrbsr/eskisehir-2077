@@ -41,6 +41,14 @@ export const landmarks=[
   {id:'yunus-emre-hastanesi',name:'Uluönder · Yunus Emre Devlet Hastanesi',...geographic(-2618,-1041)},
   {id:'esogu-tip',name:'Meşelik · ESOGÜ Tıp Hastanesi',...geographic(-2448,2750)},
   {id:'sehir-hastanesi',name:'71 Evler · Eskişehir Şehir Hastanesi',...geographic(6506,3162)},
+  {id:'anadolu-uni',name:'Bağlar · Anadolu Üniversitesi',...geographic(-1615,-1755)},
+  {id:'vecihi-hurkus',name:'Tepebaşı · Vecihi Hürkuş Havacılık Parkı',...geographic(-1664,-1175)},
+  {id:'millet-bahcesi',name:'Merkez · Eskişehir Millet Bahçesi',...geographic(-518,586)},
+  {id:'dede-korkut',name:'Vişnelik · Dede Korkut Parkı',...geographic(-1978,1232)},
+  {id:'vega-outlet',name:'Uluönder · VEGA Outlet',...geographic(-3450,-512)},
+  {id:'uluonder-goletli',name:'Uluönder Mahallesi',...geographic(-2710,-748)},
+  {id:'batikent-parki',name:'Batıkent Mahallesi',...geographic(-4956,-1414)},
+  {id:'camlica-mahallesi',name:'Çamlıca Mahallesi',...geographic(-4888,-231)},
 ] as const;
 export function project(lat:number,lon:number):P{return [(lon-origin.lon)*111320*Math.cos(origin.lat*Math.PI/180),(origin.lat-lat)*111320]}
 export function geographic(x:number,z:number){return {lat:origin.lat-z/111320,lon:origin.lon+x/(111320*Math.cos(origin.lat*Math.PI/180))}}
