@@ -1,3 +1,4 @@
+import { buildTeamBus } from './TeamTransit';
 import * as THREE from 'three';
 import { vehicleGeometry } from './VehicleMesh';
 import { buildTofasExterior } from './TofasCar';
@@ -7,7 +8,7 @@ export interface CarModelSpec {
   id: string;
   color: V3;
   player: boolean;
-  model?: 'modern' | 'navy' | 'white' | 'tofas';
+  model?: 'modern' | 'navy' | 'white' | 'tofas' | 'esbus';
 }
 
 export interface CarInstance {
@@ -171,6 +172,16 @@ export class VehiclePool {
   getOrCreate(car: CarModelSpec): CarInstance {
     const existing = this.pool.get(car.id);
     if (existing) return existing;
+
+    if (car.player && car.model === 'esbus') {
+      const bus = buildTeamBus(this.disposables);
+      const shadow = createContactShadowMesh(this.contactShadowTex, this.disposables, 2.95, 8.6);
+      bus.root.add(shadow);
+      this.scene.add(bus.root);
+      const instance = { ...bus, shadow };
+      this.pool.set(car.id, instance);
+      return instance;
+    }
 
     if (car.player && car.model === 'tofas') {
       const tofas = buildTofasExterior();

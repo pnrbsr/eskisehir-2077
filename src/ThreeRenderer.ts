@@ -1,3 +1,4 @@
+import { teamSigns } from './TeamTransit';
 import {tramWires} from './TramWires';
 import {FrontageDetails,type Front} from './FrontageDetails';
 import {winterTrees} from './WinterTrees';
@@ -69,7 +70,7 @@ export interface RenderCar {
   yaw: number;
   color: V3;
   player: boolean;
-  model?: 'modern' | 'navy' | 'white' | 'tofas';
+  model?: 'modern' | 'navy' | 'white' | 'tofas' | 'esbus';
   spin: number;
   braking?: boolean;
   steering?: number;
@@ -2824,10 +2825,11 @@ export class ThreeRenderer {
   }
 
   private buildTram() {
-    const bodyMat = new THREE.MeshPhysicalMaterial({ color: 0xecf0f1, roughness: 0.28, clearcoat: 0.6 });
-    const stripeMat = new THREE.MeshPhysicalMaterial({ color: 0xe85a14, roughness: 0.3, clearcoat: 0.5 });
+    const decorate = teamSigns(this.disposables);
+    const bodyMat = new THREE.MeshPhysicalMaterial({ color: 0x151620, roughness: 0.28, clearcoat: 0.6 });
+    const stripeMat = new THREE.MeshPhysicalMaterial({ color: 0xd40828, roughness: 0.3, clearcoat: 0.5 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x102430, roughness: 0.08, metalness: 0.15, clearcoat: 1.0 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.85 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0xd40828, roughness: 0.85 });
     const bogieMat = new THREE.MeshStandardMaterial({ color: 0x1e2428, roughness: 0.85 });
     this.disposables.push(bodyMat, stripeMat, glassMat, roofMat, bogieMat);
 
@@ -2885,6 +2887,7 @@ export class ThreeRenderer {
       g.add(bl);
 
       g.add(this.createContactShadow(2.9, 5.6));
+      decorate(g, j);
       this.tramGroup.add(g);
       this.tramCars.push({ group: g, frontLight, backLight });
     }

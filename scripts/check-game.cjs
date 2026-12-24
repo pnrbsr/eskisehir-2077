@@ -550,6 +550,36 @@ for(const file of ['App.tsx','City.ts','Guide.tsx','TouristGuide.ts']){
 // Regression checks
 const stub=extra=>Object.assign(Object.create(City.prototype),{mapData:data,clock:0,keys:new Set(),traffic:[],tramLine:[],tramStops:[],walkRoads:[],trafficRoads:[],x:0,z:0,yaw:0,speed:0,driving:false,paused:false,onTram:false,mission:0,car:{x:0,z:0,yaw:0}},extra);
 
+// Check the team bus footprint, wheel pivots and both ends of the five-car tram.
+{
+  const bus=stub({driving:true,carModel:'modern'});
+  bus.staticCollides=(_x,z)=>Math.abs(z)>2.5;
+  bus.setCarModel('esbus');
+  assert.equal(bus.carModel,'modern');
+  bus.staticCollides=()=>false;
+  bus.setCarModel('esbus');
+  assert.equal(bus.carModel,'esbus');
+  const THREE=require('three');
+  const labels=[];
+  const ctx={fillRect(){},beginPath(){},moveTo(){},lineTo(){},fill(){},fillText(text){labels.push(text)}};
+  global.document.createElement=()=>({getContext:()=>ctx});
+  const disposables=[];
+  const model=load('TeamTransit').buildTeamBus(disposables);
+  assert.equal(model.wheels.length,4);
+  assert.equal(model.wheels.filter(w=>w.position.z<0).length,2);
+  assert(new THREE.Box3().setFromObject(model.root).getSize(new THREE.Vector3()).z<=bus.carBody().length);
+  const renderer=Object.assign(Object.create(load('ThreeRenderer').ThreeRenderer.prototype),{
+    disposables,tramCars:[],tramGroup:new THREE.Group(),createContactShadow:()=>new THREE.Group()
+  });
+  renderer.buildTram();
+  assert.deepEqual(renderer.tramCars.map(c=>c.group.children.filter(m=>m.material?.map?.isCanvasTexture).length),[3,2,2,2,3]);
+  assert.equal(labels.filter(t=>t==='ESKİŞEHİRSPOR').length,2);
+  disposables.forEach(resource=>resource.dispose());
+  delete global.document.createElement;
+  bus.setCarModel('modern');
+  assert.equal(bus.carBody().length,5);
+}
+
 // "Aracı kurtar" must return the car while driving.
 const stuck=stub({driving:true,x:100,z:100,car:{x:100,z:100,yaw:0},carSpawn:{x:-60,z:-60,yaw:1}});
 stuck.playerBodyBlocked=()=>false;stuck.action('rescue');

@@ -22,11 +22,12 @@ export type Mission={name:string;district:string;x:number;z:number};
 export type TramStop={name:string;distance:number;x:number;z:number};
 export const missions:Mission[]=[];
 export type Destination={poi:POI;point:P;route:P[];meters:number;mode:string};
-export type CarModel='modern'|'navy'|'white'|'tofas';
+export type CarModel='modern'|'navy'|'white'|'tofas'|'esbus';
 export const CAR_MODELS:{id:CarModel;name:string;short:string;color:V3}[]=[
   {id:'modern',name:'Modern Coupe · Turuncu',short:'Modern Turuncu',color:[1,.405,.012]},
   {id:'navy',name:'Modern Coupe · Gece Mavisi',short:'Gece Mavisi',color:[.11,.24,.44]},
   {id:'white',name:'Modern Coupe · Kar Beyazı',short:'Kar Beyazı',color:[.88,.90,.93]},
+  {id:'esbus',name:'Eskişehirspor takım otobüsü',short:'Es-Es otobüsü',color:[.85,.02,.09]},
   {id:'tofas',name:'Tofaş Doğan SLX (Klasik)',short:'Tofaş Doğan SLX',color:[.92,.91,.88]},
 ];
 export type State={cycling?:boolean;x:number;z:number;yaw:number;pitch?:number;speed:number;driving:boolean;carModel?:CarModel;onTram?:boolean;onGondola?:boolean;gondolaManual?:boolean;nearGondola?:boolean;gondolaDistance?:number;gondolaName?:string;gondolaSeconds?:number;sledding?:boolean;telescope?:boolean;telescopeZoom?:number;third:boolean;mission:number;distance:number;district:string;neighborhood?:string;message:string;calledCar?:boolean;carDistance:number;carX:number;carZ:number;tramDistance?:number;tramAtStop?:string;tramNextStop?:{name:string;distance:number};tramStopRequested?:boolean;nearbyTramStop?:{name:string;distance:number};cat:boolean;quality:number;audio:boolean;evening?:boolean;activity?:ActivityState;performance?:{fps:number;drawCalls:number;triangles:number;pixelRatio:number};showLabels?:boolean;worldLabels?:ProjectedLabel[];visitedGuides?:string[];target?:{id:number;name:string;x:number;z:number;distance:number;route:P[];mode:string};discovered?:number[];nearby?:POI};
@@ -142,7 +143,7 @@ export class City{
   sledding=false;
   telescope=false;
   telescopeZoom=4.2;
-  carModel:CarModel=(()=>{try{const v=localStorage.getItem('eskisehir-car-model');if(v==='modern'||v==='navy'||v==='white'||v==='tofas')return v;}catch{}return 'modern';})();
+  carModel:CarModel=(()=>{try{const v=localStorage.getItem('eskisehir-car-model');if(v==='modern'||v==='navy'||v==='white'||v==='esbus'||v==='tofas')return v;}catch{}return 'modern';})();
   pickup?:{origin:P;car:{x:number;z:number;yaw:number}};
   calledHere(){return !!this.pickup&&this.pickup.car===this.car&&!this.driving&&!this.onTram&&Math.hypot(this.x-this.pickup.origin[0],this.z-this.pickup.origin[1])<12;}
   callCar(){
@@ -163,7 +164,7 @@ export class City{
         const d=Math.max(2.7,Math.min(len-2.7,along+shift));
         const x=a[0]+dx*d-dz*edge*dir,z=a[1]+dz*d+dx*edge*dir;
         const range=Math.hypot(x-this.x,z-this.z);
-        if(range<3.6||range>150)continue;
+        if(range<(this.carModel==='esbus'?5:3.6)||range>150)continue;
         const forward=(x-this.x)*Math.sin(this.yaw)-(z-this.z)*Math.cos(this.yaw);
         options.push({x,z,yaw:Math.atan2(dx*dir,-dz*dir),score:range+(forward<1?2:0)+(edge?0:1),name:road.name||'Yakın sokak'});
       }
@@ -253,7 +254,7 @@ walkingGroundOffset(x:number,z:number){
   const ground=this.groundOffset(x,z), step=stairHeight(x,z);
   return step>0?Math.max(ground,terrainSampler(this.mapData)(stairs.x,stairs.z)+step):ground;
 }
-carBody(x=this.car.x,z=this.car.z,yaw=this.car.yaw):VehicleBody{return {x,z,yaw,width:2.55,length:5};}
+carBody(x=this.car.x,z=this.car.z,yaw=this.car.yaw):VehicleBody{return {x,z,yaw,width:2.55,length:this.carModel==='esbus'?8.12:5};}
 bodyStaticBlocked(body:VehicleBody){const r=body.width/2,span=Math.max(0,body.length/2-r),sx=Math.sin(body.yaw),cz=-Math.cos(body.yaw);for(const k of [-span,0,span]){if(this.staticCollides(body.x+sx*k,body.z+cz*k,r))return true;}return false;}
 private tramCache?: {line:P[]; base:number; bodies:VehicleBody[]};
 private forecasts=new WeakMap<VehicleBody,{at:number;blocked:boolean}>();
@@ -290,7 +291,7 @@ if(!forecast||this.clock>=forecast.at){
 }
 const blockedAhead=forecast.blocked;const desired=blockedAhead||nearEnd?0:car.cruise;car.speed=desired<car.speed?Math.max(0,car.speed-16*dt):Math.min(desired,car.speed+3*dt);let progress=car.progress+direction*car.speed*dt;if(nearEnd&&car.speed<.6){if(carDirection(car.road)){this.traffic=this.traffic.filter(active=>active!==car);this.spawnTraffic(70);continue;}const nextDir=-direction,nextProg=Math.max(2,Math.min(total-2,progress)),turnPose=this.trafficPose(car.road,nextProg,nextDir);if(!this.bodyBlocked(turnPose,car.id)){this.forecasts.delete(car);Object.assign(car,turnPose,{progress:nextProg,direction:nextDir,speed:0});}else{car.speed=0;}continue;}if(progress<2){progress=2;car.speed=0;}if(progress>total-2){progress=total-2;car.speed=0;}const pose=this.trafficPose(car.road,progress,direction);if(vehicleMotionBlocked(car,pose,p=>this.bodyBlocked(p,car.id))){car.speed=0;continue;}Object.assign(car,pose,{progress,direction});}
 }
-leaveCar(){const a=this.car.yaw,candidates:[[number,number],[number,number],[number,number],[number,number]]=[[Math.cos(a)*3.1,Math.sin(a)*3.1],[-Math.cos(a)*3.1,-Math.sin(a)*3.1],[Math.sin(a)*4.1,-Math.cos(a)*4.1],[-Math.sin(a)*4.1,Math.cos(a)*4.1]];this.driving=false;for(const [dx,dz] of candidates){const x=this.car.x+dx,z=this.car.z+dz;if(!this.collides(x,z)){this.x=x;this.z=z;this.speed=0;this.third=true;this.actorYaw=this.yaw;this.notice('Yaya modundasın.');return;}}this.driving=true;this.notice('İnmek için boş bir alana geç.');}
+leaveCar(){const a=this.car.yaw,candidates:[[number,number],[number,number],[number,number],[number,number]]=[[Math.cos(a)*3.1,Math.sin(a)*3.1],[-Math.cos(a)*3.1,-Math.sin(a)*3.1],[Math.sin(a)*5,-Math.cos(a)*5],[-Math.sin(a)*5,Math.cos(a)*5]];this.driving=false;for(const [dx,dz] of candidates){const x=this.car.x+dx,z=this.car.z+dz;if(!this.collides(x,z)){this.x=x;this.z=z;this.speed=0;this.third=true;this.actorYaw=this.yaw;this.notice('Yaya modundasın.');return;}}this.driving=true;this.notice('İnmek için boş bir alana geç.');}
 findSafePoint(roads:Path[],vehicle=false,anchor:P=[this.x,this.z]){const previous=this.driving;this.driving=vehicle;let best:{x:number;z:number;yaw:number}|null=null,score=Infinity;try{for(const road of roads.slice(0,16)){const len=length(road.points);for(let d=1;d<len;d+=Math.max(2,len/45)){const p=sample(road.points,d),v=Math.hypot(p.x-anchor[0],p.z-anchor[1]);if(v<score&&(!vehicle||Math.hypot(p.x-this.x,p.z-this.z)>5)&&!this.collides(p.x,p.z)){score=v;best=p;}}}if(!best)throw Error(vehicle?'Araç için güvenli yol noktası bulunamadı.':'İnsan karakteri için güvenli başlangıç noktası bulunamadı.');return best;}finally{this.driving=previous;}}
 blockedBuilding(x:number,z:number,r:number,minHeight=0){return this.spatialMap().blockedBuilding(x,z,r,minHeight);}
 nearbyPlace(radius=16){let result:POI|undefined,best=radius;for(const poi of this.spatialMap().places.query(this.x,this.z,radius)){const d=Math.hypot(poi.x-this.x,poi.z-this.z);if(d<best){best=d;result=poi;}}return result;}
@@ -452,7 +453,7 @@ if(this.telescope){
   return;
 }
 let nx=this.x,nz=this.z;const previousCarYaw=this.car.yaw;
-if(this.driving){this.speed+=(up?12:down?-17:0)*dt;this.speed*=Math.pow(k.has(' ')? .08:up||down?.96:.45,dt);this.speed=Math.max(-9,Math.min(k.has('shift')?36:25,this.speed));this.car.yaw+=((right?1:0)-(left?1:0))*dt*Math.min(1.5,Math.abs(this.speed)*.12)*Math.sign(this.speed||1);nx+=Math.sin(this.car.yaw)*this.speed*dt;nz-=Math.cos(this.car.yaw)*this.speed*dt;const yawDiff=Math.atan2(Math.sin(this.car.yaw-this.yaw),Math.cos(this.car.yaw-this.yaw));this.yaw+=yawDiff*Math.min(1,dt*2);}
+if(this.driving){const bus=this.carModel==='esbus';this.speed+=(up?(bus?6:12):down?-17:0)*dt;this.speed*=Math.pow(k.has(' ')? .08:up||down?.96:.45,dt);this.speed=Math.max(-9,Math.min(bus?20:k.has('shift')?36:25,this.speed));this.car.yaw+=((right?1:0)-(left?1:0))*dt*Math.min(bus?.87:1.5,Math.abs(this.speed)*(bus?.085:.12))*Math.sign(this.speed||1);nx+=Math.sin(this.car.yaw)*this.speed*dt;nz-=Math.cos(this.car.yaw)*this.speed*dt;const yawDiff=Math.atan2(Math.sin(this.car.yaw-this.yaw),Math.cos(this.car.yaw-this.yaw));this.yaw+=yawDiff*Math.min(1,dt*2);}
 else if(this.cycling){
   const dx=Math.sin(this.yaw)*2,dz=-Math.cos(this.yaw)*2;
   const grade=this.mapData.terrain?(this.groundOffset(this.x,this.z)-this.groundOffset(this.x+dx,this.z+dz))/2:0;
@@ -525,8 +526,8 @@ private drawFrame(t:number){
 private renderStep(dt:number,t:number){this.update(dt);
 let eye:V3,target:V3;const sy=Math.sin(this.yaw),cy=Math.cos(this.yaw),gy=this.driving||this.onTram||this.onGondola||this.sledding?this.groundOffset(this.x,this.z):this.walkingGroundOffset(this.x,this.z);
 if(this.onTram){const bodies=this.tramBodiesAt(),front=bodies[this.tramDirection>0?4:0]||bodies[0];if(this.third){const back=14;eye=[this.x-sy*back,5.4+gy,this.z+cy*back];target=[this.x+sy*10,2.1+gy+this.pitch*10,this.z-cy*10];}else if(front){const h=front.yaw+(this.tramDirection<0?Math.PI:0),fx=Math.sin(h),fz=-Math.cos(h);eye=[front.x+fx*2.9,2.15,front.z+fz*2.9];target=[eye[0]+sy*18,eye[1]+this.pitch*15,eye[2]-cy*18];}else{eye=[this.x,2.2,this.z];target=[this.x+sy*15,2.2+this.pitch*15,this.z-cy*15];}}
-else if(this.third){const back=this.driving?6.65+Math.min(1.15,Math.abs(this.speed)*.035):this.sledding?4.9:5;eye=[this.x-sy*back,(this.driving?3.05:this.sledding?2.45:3.1+this.jump)+gy,this.z+cy*back];target=[this.x+sy*8,1.5+gy+this.pitch*10,this.z-cy*8];}
-else if(this.driving){const sc=Math.sin(this.car.yaw),cc=Math.cos(this.car.yaw);eye=[this.x-.38*cc-.08*sc,1.25+gy,this.z-.38*sc+.08*cc];target=[eye[0]+sy*15,eye[1]+this.pitch*15,eye[2]-cy*15];}
+else if(this.third){const back=this.driving?(this.carModel==='esbus'?11:6.65)+Math.min(1.15,Math.abs(this.speed)*.035):this.sledding?4.9:5;eye=[this.x-sy*back,(this.driving?(this.carModel==='esbus'?5:3.05):this.sledding?2.45:3.1+this.jump)+gy,this.z+cy*back];target=[this.x+sy*8,1.5+gy+this.pitch*10,this.z-cy*8];}
+else if(this.driving){const sc=Math.sin(this.car.yaw),cc=Math.cos(this.car.yaw);eye=this.carModel==='esbus'?[this.x-.55*cc+3.2*sc,2.15+gy,this.z-.55*sc-3.2*cc]:[this.x-.38*cc-.08*sc,1.25+gy,this.z-.38*sc+.08*cc];target=[eye[0]+sy*15,eye[1]+this.pitch*15,eye[2]-cy*15];}
 else if(this.telescope){eye=[this.x,32+gy,this.z];target=[this.x+sy*15,eye[1]+this.pitch*15,this.z-cy*15];}
 else{eye=[this.x,(this.cycling?1.62:this.sledding?1.28:1.85)+this.jump+gy,this.z];target=[this.x+sy*15,eye[1]+this.pitch*15,this.z-cy*15];}
 if(this.third){const start:V3=[this.x,eye[1],this.z];for(let step=.15;step<=1;step+=.1){const cx=start[0]+(eye[0]-start[0])*step,cz=start[2]+(eye[2]-start[2])*step;if(this.blockedBuilding(cx,cz,.25,eye[1]-terrainSampler(this.mapData)(cx,cz)-.3)){eye=[start[0]+(eye[0]-start[0])*Math.max(.12,step-.12),eye[1],start[2]+(eye[2]-start[2])*Math.max(.12,step-.12)];break;}}}
@@ -541,7 +542,18 @@ if(this.three){
   this.three.render({eye,target,bikeTurn:this.cycling?this.bikeTurn:undefined,playerX:this.x,playerY:this.jump+gy,playerZ:this.z,playerYaw:this.yaw,actorYaw:this.actorYaw,playerMoving:(this.speed>1||this.autoWalking)&&!this.onGondola,onGondola:this.onGondola,gondolaTime:this.gondolaTime,gondolaStationId:this.activeGondola?.id,sledding:this.sledding,showWoman:!this.driving&&!this.onTram&&this.third&&!this.telescope,showCat:this.cat&&!this.onTram&&!this.onGondola&&!this.telescope,catPos:[cx,this.groundOffset(cx,cz),cz],clock:this.clock,dt,quality:this.quality,evening:this.evening,telescopeZoom:this.telescope?this.telescopeZoom:1,cockpit:this.driving&&!this.third,speed:this.speed,fastMoving:this.autoWalking,cars,tram,pedestrians:peds,missionPos:this.challengeRunning()?null:mp?[mp.x,mp.z]:null,routePoints:this.raceActive()?this.race!.state.route:this.destination?.route||null,destinationPoint:this.raceActive()?this.race!.state.next:this.destination?.point||null,raceGate:this.raceGate()});
 }
 if(!this.report||t-this.report>120){this.report=t;const p=missions[this.mission];const bestName=this.spatialMap().roadName(this.x,this.z);let hood='',hoodDist=650;for(const pl of this.mapData.places||[]){const d=Math.hypot(pl.x-this.x,pl.z-this.z);if(d<hoodDist){hoodDist=d;hood=pl.name;}}const worldLabels=this.three&&this.showLabels&&!this.cycling?this.three.projectLabels(this.x,this.z):[];const nearTram=this.nearestTramCar();const nearStop=this.nearestTramStopToPlayer();const gondola=this.nearestGondola();this.onState({cycling:this.cycling,...this.explorationState(),activity:this.activityState(),performance:this.three?.performanceStats,x:this.x,z:this.z,yaw:this.yaw,pitch:this.pitch,speed:Math.round(Math.abs(this.speed)*3.6),driving:this.driving,carModel:this.carModel,onTram:this.onTram,onGondola:this.onGondola,gondolaManual:this.gondolaManual,nearGondola:this.nearGondola(),gondolaDistance:gondola?.distance,gondolaName:this.activeGondola?.name??gondola?.station.name,gondolaSeconds:this.gondolaTime===undefined?undefined:Math.ceil(gondolaTripDuration(this.activeGondola!)-this.gondolaTime),sledding:this.sledding,telescope:this.telescope,telescopeZoom:this.telescopeZoom,third:this.third,mission:this.mission,distance:p?Math.round(Math.hypot(p.x-this.x,p.z-this.z)):0,district:bestName.toLocaleUpperCase('tr'),neighborhood:hood?hood.toLocaleUpperCase('tr'):undefined,message:this.clock<this.messageUntil?this.message:'',calledCar:this.calledHere(),carDistance:Math.hypot(this.x-this.car.x,this.z-this.car.z),carX:this.car.x,carZ:this.car.z,tramDistance:nearTram?nearTram.dist:999,tramAtStop:this.tramAtStop?.name,tramNextStop:this.nextTramStop()||undefined,tramStopRequested:this.tramStopRequested,nearbyTramStop:nearStop&&nearStop.dist<stopRadius?{name:nearStop.stop.name,distance:Math.round(nearStop.dist)}:undefined,cat:this.cat,quality:this.quality,audio:this.audio,evening:this.evening,showLabels:this.showLabels,worldLabels,visitedGuides:[...(this.visitedGuides||[])]});}}
-setCarModel(model:CarModel){this.carModel=model;try{localStorage.setItem('eskisehir-car-model',model);}catch{}const cm=CAR_MODELS.find(m=>m.id===model)||CAR_MODELS[0];this.notice('Araç seçildi: '+cm.name);}
+setCarModel(model:CarModel){
+  const previous=this.carModel;
+  this.carModel=model;
+  if(model==='esbus'&&previous!==model){
+    const body=this.carBody();
+    if(this.playerBodyBlocked(body)||(!this.driving&&vehiclesOverlap(body,{x:this.x,z:this.z,yaw:0,width:.85,length:.85}))){
+      this.carModel=previous;
+      this.notice('Otobüs için yeterli alan yok. Aracı açık bir yola al.');
+      return;
+    }
+  }
+  try{localStorage.setItem('eskisehir-car-model',model);}catch{}const cm=CAR_MODELS.find(m=>m.id===model)||CAR_MODELS[0];this.notice('Araç seçildi: '+cm.name);}
 aimAtMoon(){this.aimAtSkyTarget('moon');}
 aimAtSkyTarget(id:SkyTargetId){const {yaw,pitch}=targetAngles(id);this.yaw=yaw;this.actorYaw=yaw;this.pitch=pitch;if(id==='saturn'||id==='jupiter')this.telescopeZoom=Math.max(this.telescopeZoom,6.5);else if(id==='orion')this.telescopeZoom=2.6;else this.telescopeZoom=Math.min(5.2,Math.max(3.6,this.telescopeZoom));}
 destroy(){this.disposed=true;cancelAnimationFrame(this.raf);this.cleanup.forEach(fn=>fn());if(document.pointerLockElement===this.canvas)document.exitPointerLock();this.osc?.stop();void this.ctx?.close();this.three?.dispose();this.three=null;}
