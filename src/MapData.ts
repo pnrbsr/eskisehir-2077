@@ -1,3 +1,4 @@
+import {addressRecords,inAdalarPilot} from './AdalarPilot.ts';
 import {sights} from './Sights.ts';
 import {venues,attached,footprint,venueFootprintId,esparkChimney,centralLandmarksById} from './LocalPlaces.ts';
 import {validElevationGrid} from './Terrain.ts';
@@ -233,7 +234,12 @@ for(const road of data.roads){
     sumerCorrections.set(id,corrections);
   }
 }
+const pilot=data.roads.some(r=>r.bridge&&r.id===460330485);
+const boulevard=pilot?data.roads.filter(r=>r.name==='Porsuk Bulvarı'):[];
 const buildings=data.buildings
+  // Keep generated scenery out of the pilot, including older cached map packs.
+  .filter(b=>!pilot||b.tags?.source!=='eskisehir-infill'||!b.points.some(([x,z])=>inAdalarPilot(x,z)||
+    (x>=-1450&&x<=-40&&Math.abs(z)<500&&boulevard.some(r=>nearPath([x,z],r.points)<r.width/2+22))))
   .filter(building=>building.id!==-89999739970||building.tags?.localModel!=='cafe')
   .map(building=>{
     let footprint=building;
@@ -328,6 +334,12 @@ const rivers=data.rivers.filter(r=>isSurfaceWaterway(r.tags??{})).map(river=>
   river.id===248549846&&river.type==='stream'&&!river.tags?.width&&river.width===14
     ? {...river,width:8}
     : river);
+if(pilot)for(const [i,poi] of pois.entries()){
+  const record=addressRecords.get(poi.id);
+  if(!record)continue;
+  pois[i]={...poi,tags:{...poi.tags,'addr:street':record.street,'addr:housenumber':record.number,
+    'addr:neighbourhood':record.district,'source:addr':record.url}};
+}
 return {...data,buildings,roads,waters,pois,rivers};
 }
 async function database(){return new Promise<IDBDatabase>((resolve,reject)=>{let done=false;const r=indexedDB.open('eskisehir-city-map',1);const timeout=setTimeout(()=>{done=true;reject(Error('Harita önbelleği yanıt vermedi.'))},2500);r.onupgradeneeded=()=>r.result.createObjectStore('maps');r.onsuccess=()=>{clearTimeout(timeout);if(done)r.result.close();else resolve(r.result)};r.onerror=()=>{clearTimeout(timeout);reject(r.error)};r.onblocked=()=>{clearTimeout(timeout);done=true;reject(Error('Harita önbelleği başka sekmede açık.'))}})}

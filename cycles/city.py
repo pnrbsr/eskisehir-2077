@@ -98,24 +98,17 @@ for line in d['rails']:
 flush('03 • Estram')
 for outline,tris,H,ident in d['buildings']:
     D=(V((*outline[0],0))-O).length
-    tower=D>100 and D<620 and ident%13==2 and len(tris)>=2
+    # Keep the map height for both roof and facade. Futuristic details stay at street level.
     H=max(H,3.1)
-    if tower:H=3.6*(10+ident%22)
-    m=glass if tower else random.choice(walls)
-    for t in tris:face(iron if tower else stone,[(*a,H) for a in t])
+    m=random.choice(walls)
+    for t in tris:face(stone,[(*a,H) for a in t])
     for p,u,n,L in segments(outline):
         a=p+u*L
         face(m,[p,a,a+Z*H,p+Z*H])
-        if D>205 and not tower:continue
+        if D>205:continue
         q=p+u*(L/2)
-        box(copper if tower else iron,q+Z*H,L,.29,.28,u)
-        if tower:
-            for j in range(ceil(L/2.6)):
-                box(steel,p+u*j*L/ceil(L/2)+Z*(H/2),.14,.29,H,u)
-            for j in range(1,round(H/3.6)):
-                box(ice if j%9==0 else iron,q+Z*(j*3.6),L,.16,.125,u)
-            box(ice if ident%2 else warm,p+Z*H*.55,.18,.18,H*.9,u)
-        elif L>2.2:
+        box(iron,q+Z*H,L,.29,.28,u)
+        if L>2.2:
             count=max(1,int(L/3));w=L/count
             for k in range(round(H/3.1)):
                 z=1.62+k*3.1

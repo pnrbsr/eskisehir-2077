@@ -2,7 +2,7 @@
 import {SpatialGrid} from './Spatial';
 import type {P} from './MapData';
 
-export type Front={a:P;b:P;base:number;height:number;shop:boolean;id:number;house:boolean};
+export type Front={a:P;b:P;base:number;height:number;shop:boolean;id:number;house:boolean;boulevard?:boolean};
 
 // A fixed-size batch keeps window fittings and street furniture local even on province maps.
 export class FrontageDetails {
@@ -63,6 +63,45 @@ export class FrontageDetails {
           box(mid,.115,.14,len/bays*.26,.12,.32,0x88847c);
           box(mid-len/bays*.08,1.03,.066,.036,.46,.07,0xd7c09c);
         }
+      }
+      // Reuse the existing instance budget. All trim is on the wall side of the pavement.
+      if(f.boulevard&&d<55){
+        const metal=[0x244846,0x594135,0x324550,0x4c3936][id%4];
+        box(len-.16,h*.49,.085,.085,h*.98,.094,metal);
+        box(len/2,h-.34,.08,len,.09,.26,metal);
+        if(shop&&len>=4){
+          const bays=Math.max(1,Math.round(len/6)),w=len/bays;
+          for(let j=0;j<bays;j++){
+            const u=(j+.5)*w;
+            box(u,2.43,.08,w-.16,.095,.2,metal);
+            box(u,.37,.09,w*.85,.12,.18,trim);
+            for(const side of [-1,1])box(u+side*w*.29,1.42,.09,.055,2.02,.12,metal);
+          }
+        }
+        if(!house&&len>5.5&&h>=6.1){
+          const baseY=shop?3.1:0;
+          const floors=Math.max(1,Math.min(8,Math.round((h-baseY)/2.85)));
+          const bays=Math.min(7,Math.round(len/3)),w=Math.min(3.45,len/bays*.92);
+          const center=(id%bays+.5)*len/bays;
+          for(let level=shop?0:1;level<Math.min(5,floors);level++){
+            const y=baseY+level*(h-baseY)/floors;
+            box(center,y+.07,.33,w,.14,.72,trim);
+            box(center,y+.96,.67,w,.06,.065,metal);
+            for(const side of [-1,1]){
+              box(center+side*(w/2-.035),y+.53,.67,.055,.85,.055,metal);
+              box(center+side*(w/2-.035),y+.96,.34,.055,.055,.68,metal);
+            }
+            if(d<32){
+              box(center,y+.55,.67,w,.04,.04,metal);
+              for(const side of [-1,0,1])box(center+side*w*.24,y+.53,.67,.032,.85,.032,metal);
+              if((id+level)%3===0){
+                box(center,y+.29,.48,w*.55,.26,.27,0x99543a);
+                box(center,y+.5,.48,w*.5,.2,.23,0x385744);
+              }
+            }
+          }
+        }
+        continue;
       }
       const start=shop?3.1:0;
       if(d>radius*.82||h-start<2.5)continue;

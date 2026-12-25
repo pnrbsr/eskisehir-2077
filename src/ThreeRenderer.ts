@@ -1,3 +1,8 @@
+import {FishingRig} from './Fishing';
+import type {Cast} from './Fishing';
+import {PorsukFish} from './PorsukFish';
+import {boulevardWalls} from './PorsukFronts';
+import {PorsukMotion} from './PorsukMotion';
 import { teamSigns } from './TeamTransit';
 import {tramWires} from './TramWires';
 import {FrontageDetails,type Front} from './FrontageDetails';
@@ -97,6 +102,7 @@ export interface RenderPedestrian {
 }
 
 export interface RenderFrameState {
+  cast?:Cast;
   eye: V3;
   target: V3;
   playerX: number;
@@ -526,7 +532,15 @@ export class ThreeRenderer {
   gondolaStops:GondolaStation[]=[];
   gondolaModels=new Map<number,{boat:THREE.Group;pier:THREE.Group}>();
   cat: THREE.Group;
-  pedPool: PedInstance[] = [];
+  private porsuk?:PorsukMotion;
+  private fish?:PorsukFish;
+  private rig?:FishingRig;
+  private walker?:PedInstance;
+  private batches:{part:THREE.Mesh;mesh:THREE.InstancedMesh}[]=[];
+  private walkFrustum=new THREE.Frustum();
+  private walkMatrix=new THREE.Matrix4();
+  private walkBounds=new THREE.Sphere(new THREE.Vector3(),1.15);
+  private coat=new THREE.Color();
   missionBeacon: THREE.Group;
   routeLine: THREE.Mesh | null = null;
   routeKey = '';
@@ -672,6 +686,11 @@ export class ThreeRenderer {
     splitInstances(scene);
     this.staticCells=collectStaticCells(scene,this.skyDome).filter(cell=>cell.object!==this.jet&&cell.object!==this.nightSky?.skyGroup);
     for(const {object} of this.staticCells) if(object instanceof THREE.Mesh) object.matrixAutoUpdate=false;
+    if(mapData.roads.some(r=>r.bridge&&r.id===460330485)){
+      this.porsuk=new PorsukMotion(scene,this.waterMaterial);
+      this.fish=new PorsukFish(scene,mapData,this.boats);
+      this.disposables.push(this.porsuk,this.fish);
+    }
     this.fittings=new FrontageDetails(scene,this.fronts,mobile?950:2400);
     this.fronts=[];
     this.disposables.push(this.fittings);
@@ -973,7 +992,7 @@ export class ThreeRenderer {
       const osmBenches: THREE.Matrix4[] = [];
       const bDummy = new THREE.Object3D();
       for (const [bx, bz] of (data.benches || []).slice(0, 450)) {
-        if (this.blockedBuilding(bx, bz, 0.3, data.buildings) || this.inWater(bx, bz, 0.3, data)) continue;
+        if (this.blockedBuilding(bx, bz, 0.3, data.buildings) || !sharedSpatial(data).dryFootprint(bx,bz,.62,1.75)) continue;
         bDummy.position.set(bx, 0.44, bz);
         bDummy.rotation.set(0, ((bx * 0.3 + bz * 0.7) % Math.PI), 0);
         bDummy.scale.set(0.62, 0.48, 1.75);
@@ -1382,6 +1401,7 @@ export class ThreeRenderer {
     const terrainSouth=grid?grid.z+(grid.rows-1)*grid.stepZ:0;
     const roadIndex=sharedSpatial(data).roads;
     const modeledBuildings=new Set(data.pois.filter(p=>venueIds.has(p.id)&&!attached.has(p.id)).map(p=>venueFootprintId(p.id)));
+    const boulevard=boulevardWalls(data);
     const buildingRingsByBounds=new Map<string,Building>();
     const shopBuildingIds=new Set<number>();
     for(const poi of data.pois){
@@ -1407,6 +1427,7 @@ export class ThreeRenderer {
         }))continue;
       }
       buildingRingsByBounds.set(boundsKey,building);
+      const riverWalls=boulevard.get(building.id);
       const style = Math.abs(building.id) % facadeBuilders.length;
       const cx = (building.bounds[0] + building.bounds[2]) / 2;
       const cz = (building.bounds[1] + building.bounds[3]) / 2;
@@ -1435,6 +1456,10 @@ export class ThreeRenderer {
         tint = akPalette[Math.abs(building.id) % akPalette.length];
       } else if (isAnadoluCampus && !building.tags['building:colour']) {
         tint = Math.abs(building.id) % 2 === 0 ? [0.91, 0.88, 0.82] : [0.84, 0.88, 0.93];
+      }
+      if(riverWalls&&!isHospitalBld&&!Object.keys(building.tags).some(k=>/colou?r|material/.test(k))){
+        const plaster:V3[]=[[.86,.77,.63],[.82,.85,.8],[.76,.59,.48],[.9,.84,.72],[.69,.77,.78],[.8,.72,.66]];
+        tint=plaster[Math.abs(building.id)%plaster.length];
       }
       const distCenter = distHub(cx, cz);
       // Use unbranded glazing for mixed-use frontages in the central shopping district.
@@ -1501,9 +1526,12 @@ export class ThreeRenderer {
             return rx*nx+rz*nz>1&&Math.hypot(rx,rz)<road.width/2+9;
           });
         }
-        const hasShopGround=retail&&i===frontage||commercialEdge;
-        if((i===frontage||commercialEdge)&&len>3&&len<65&&h>3.1&&!industrial){
-          this.fronts.push({a,b:p,height:h,base:fb.elevation,shop:hasShopGround,id:building.id,house:residential==='house'});
+        const riverWall=riverWalls?.get(i);
+        const boulevardShop=riverWall&&h>=3.1&&!industrial&&!houseLike&&!building.tags.amenity&&
+          (retail||['retail','commercial'].includes(kind)||(riverWall.walkway&&kind==='yes'&&len>=4));
+        const hasShopGround=retail&&i===frontage||commercialEdge||!!boulevardShop;
+        if((riverWall||((i===frontage||commercialEdge)&&len>3&&len<65&&h>3.1))&&!industrial){
+          this.fronts.push({a,b:p,height:h,base:fb.elevation,shop:hasShopGround,id:building.id,house:residential==='house',boulevard:!!riverWall});
         }
         const shopHeight=Math.min(3.1,h);
         const wallStartY=hasShopGround?shopHeight:0;
@@ -1540,7 +1568,9 @@ export class ThreeRenderer {
         }
 
         // Upper (or full) PBR apartment facade
-        if(residential&&h>wallStartY+.2&&(residential==='house'||i===frontage)){
+        if(riverWall&&!industrial&&!building.tags.amenity&&h>wallStartY+.2){
+          addResidentialWall(residentialFacadeB,a,p,h,wallStartY,tint,houseLike?'house':'apartment',true);
+        }else if(residential&&h>wallStartY+.2&&(residential==='house'||i===frontage)){
           addResidentialWall(residentialFacadeB,a,p,h,wallStartY,tint,residential,i===frontage);
         }else if(industrial&&h>wallStartY+.2){
           addCladWall(solidFacadeB,a,p,h,wallStartY,tint.map(value=>value*.70) as V3);
@@ -1924,6 +1954,7 @@ export class ThreeRenderer {
     this.disposables.push(stripeGeo);
     const signs=new Map<string,THREE.MeshStandardMaterial>();
     for (const stop of stops) {
+      if(!sharedSpatial(data).dryFootprint(stop.x,stop.z,1.74,5.24))continue;
       const g = new THREE.Group();
       g.position.set(stop.x, 0.08+this.terrainHeight(stop.x,stop.z), stop.z);
       g.rotation.y = -stop.yaw;
@@ -2003,8 +2034,9 @@ export class ThreeRenderer {
         const inKanlikavak = Math.hypot(p.x - kanlikavak[0], p.z - kanlikavak[1]) < 950;
         const off = river.width / 2 + (inKanlikavak ? 1.15 : 0.42);
         for (const side of [-1, 1]) {
-          const lx = p.x + Math.cos(p.yaw) * off * side;
-          const lz = p.z + Math.sin(p.yaw) * off * side;
+          const bank=sharedSpatial(data).dryBank(p.x,p.z,p.yaw,side,off,.32,.32);
+          if(!bank)continue;
+          const {x:lx,z:lz}=bank;
           if(this.gondolaStops.some(station=>Math.hypot(lx-station.dock[0],lz-station.dock[1])<8))continue;
           if (this.blockedBuilding(lx, lz, 0.4, data.buildings)) continue;
           const groundY = this.terrainHeight(lx, lz);
@@ -2021,7 +2053,8 @@ export class ThreeRenderer {
           globeMatrices.push(dummy.matrix.clone());
 
           // Low railing bar only in urban center (Kanlıkavak has open natural green/snowy banks)
-          if (!inKanlikavak) {
+          if (!inKanlikavak && [-3,-2,-1,0,1,2,3].every(u=>
+              !this.inWater(lx+Math.sin(p.yaw)*u,lz-Math.cos(p.yaw)*u,.56,data))) {
             dummy.position.set(lx, groundY + 0.92, lz);
             dummy.scale.set(0.06, 0.06, 6.2);
             dummy.updateMatrix();
@@ -2181,8 +2214,9 @@ export class ThreeRenderer {
       const p = sample(river.points, d);
       if (Math.hypot(p.x - kanlikavak[0], p.z - kanlikavak[1]) > 700) continue;
       for (const side of [-1, 1]) {
-        const bx = p.x + Math.cos(p.yaw) * (river.width / 2 + 3.4) * side;
-        const bz = p.z + Math.sin(p.yaw) * (river.width / 2 + 3.4) * side;
+        const bank=sharedSpatial(data).dryBank(p.x,p.z,p.yaw,side,river.width/2+3.4,1.75,.6);
+        if(!bank)continue;
+        const {x:bx,z:bz}=bank;
         if (this.blockedBuilding(bx, bz, 1.4, data.buildings)) continue;
         if (sharedSpatial(data).roads.query(bx, bz, 1.8).some(s => segmentDistance([bx, bz], s.a, s.b) < s.road.width / 2 + 1.0)) continue;
 
@@ -2210,7 +2244,7 @@ export class ThreeRenderer {
         if (d % 90 < 18 && side === 1 && gazeboCount < 8) {
           const gx = p.x + Math.cos(p.yaw) * (river.width / 2 + 13.5) * side;
           const gz = p.z + Math.sin(p.yaw) * (river.width / 2 + 13.5) * side;
-          if (!this.blockedBuilding(gx, gz, 3.2, data.buildings) &&
+          if (sharedSpatial(data).dryFootprint(gx,gz,3.4,3.4)&&!this.blockedBuilding(gx, gz, 3.2, data.buildings) &&
               !sharedSpatial(data).roads.query(gx, gz, 3.0).some(s => segmentDistance([gx, gz], s.a, s.b) < s.road.width / 2 + 2.2)) {
             const gy = this.terrainHeight(gx, gz);
             const kamelya = new THREE.Group();
@@ -2758,6 +2792,29 @@ export class ThreeRenderer {
     const dummy = new THREE.Object3D();
 
     const nearHub=landmarkDistance();
+    // Fit the ten Cycles lanterns to the OSM deck and reuse street furniture batches.
+    const bridge=data.roads.find(r=>r.bridge&&r.id===460330485);
+    if(bridge){
+      const center=length(bridge.points)/2;
+      for(const along of [-16,-8,0,8,16]){
+        const p=sample(bridge.points,center+along);
+        for(const side of [-1,1]){
+          const off=(bridge.width/2+.45)*side;
+          const x=p.x+Math.cos(p.yaw)*off,z=p.z+Math.sin(p.yaw)*off;
+          dummy.rotation.set(0,-p.yaw,0);
+          const piece=(batch:THREE.Matrix4[],height:number,width:number,h:number)=>{
+            dummy.position.set(x,.24+height,z);
+            dummy.scale.set(width,h,width);
+            dummy.updateMatrix();
+            batch.push(dummy.matrix.clone());
+          };
+          piece(poles,1.75,.135,3.5);
+          piece(arms,3.51,.52,.085);
+          piece(bulbs,3.85,.36,.58);
+          piece(arms,4.2,.62,.13);
+        }
+      }
+    }
     const lampRoads = data.roads
       .filter(r => r.name && length(r.points) > 35 && !r.bridge)
       .sort((a, p) => nearHub(a.points[0]) - nearHub(p.points[0]))
@@ -2797,7 +2854,9 @@ export class ThreeRenderer {
         bulbs.push(dummy.matrix.clone());
 
         if (road.type === 'pedestrian' && benches.length < 120) {
-          dummy.position.set(x + Math.cos(p.yaw) * 0.5, 0.48, z + Math.sin(p.yaw) * 0.5);
+          const seatX=x+Math.cos(p.yaw)*.5,seatZ=z+Math.sin(p.yaw)*.5;
+          if(!sharedSpatial(data).dryFootprint(seatX,seatZ,.55,1.65))continue;
+          dummy.position.set(seatX, .48, seatZ);
           dummy.scale.set(0.55, 0.46, 1.65);
           dummy.updateMatrix();
           benches.push(dummy.matrix.clone());
@@ -3066,6 +3125,43 @@ export class ThreeRenderer {
     return { root, leftLeg, rightLeg, leftArm, rightArm, shadow };
   }
 
+  private drawWalkers(state:RenderFrameState,mobile:boolean){
+    if(!this.walker&&!state.pedestrians.length)return;
+    const rig=this.walker??=this.buildPedestrian();
+    this.camera.updateMatrixWorld();
+    this.walkFrustum.setFromProjectionMatrix(this.walkMatrix.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
+    const range=(mobile?[42,65,95]:[65,105,170])[state.quality]*this.budget.scale;
+    let count=0;
+    for(const p of state.pedestrians){
+      const d2=(p.x-state.playerX)**2+(p.z-state.playerZ)**2;
+      if(d2>range*range)continue;
+      this.walkBounds.center.set(p.x,p.y+.9,p.z);
+      if(!this.walkFrustum.intersectsSphere(this.walkBounds))continue;
+      rig.root.position.set(p.x,p.y,p.z);
+      rig.root.rotation.y=-p.yaw;
+      rig.root.scale.setScalar(.91+Math.round(p.color[0]*100)%5*.036);
+      const swing=Math.sin(p.phase*6)*.32;
+      rig.leftLeg.rotation.x=swing;
+      rig.rightLeg.rotation.x=-swing;
+      rig.leftArm.rotation.x=-swing*.65;
+      rig.rightArm.rotation.x=swing*.65;
+      rig.root.updateMatrixWorld(true);
+      this.coat.setRGB(...p.color);
+      for(const {part,mesh} of this.batches){
+        mesh.setMatrixAt(count,part.matrixWorld);
+        if(part.material===rig.coatMat)mesh.setColorAt(count,this.coat);
+      }
+      if(++count===160)break;
+    }
+    for(const {mesh} of this.batches){
+      mesh.visible=count>0;
+      mesh.count=count;
+      if(!count)continue;
+      mesh.instanceMatrix.needsUpdate=true;
+      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    }
+  }
+
   private buildPedestrian(): PedInstance {
     const root = new THREE.Group();
     const coatMat = new THREE.MeshStandardMaterial({ color: 0x334d66, roughness: 0.85 });
@@ -3125,12 +3221,21 @@ export class ThreeRenderer {
     const scarf=new THREE.Mesh(collar,hatMat);
     scarf.position.y=1.445;
     root.add(scarf);
-    const variation=this.pedPool.length%5;
-    hatMat.color.setHex([0x233950,0x683937,0xc59f64,0x3d4642,0x473952][variation]);
-    root.scale.setScalar(.9+variation*.036);
+    hatMat.color.setHex(0x233950);
     const shadow = this.createContactShadow(0.85, 0.85);
     root.add(shadow);
-    this.scene.add(root);
+    // Keep one articulated rig off scene. Upload the visible poses in batches.
+    coatMat.color.setHex(0xffffff);
+    root.traverse(part=>{
+      if(!(part instanceof THREE.Mesh))return;
+      const mesh=new THREE.InstancedMesh(part.geometry,part.material,160);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.castShadow=part.castShadow;
+      mesh.frustumCulled=false;
+      this.batches.push({part,mesh});
+      this.scene.add(mesh);
+      this.disposables.push(mesh);
+    });
 
     return { root, leftLeg, rightLeg, leftArm, rightArm, coatMat, shadow };
   }
@@ -3386,6 +3491,13 @@ export class ThreeRenderer {
     }
 
     // Animate Porsuk River water ripples & gently bobbing boats
+    if(state.cast&&!this.rig){
+      this.rig=new FishingRig(this.scene);
+      this.disposables.push(this.rig);
+    }
+    this.rig?.update(state.cast,state.clock,state.playerY);
+    this.fish?.update(state.clock,this.camera,state.speed??0,!!state.onGondola);
+    this.porsuk?.update(state.playerX,state.playerZ,state.clock,this.budget.scale<.8?0:state.quality);
     this.textures.waterNormal.offset.set(state.clock * 0.035, state.clock * 0.02);
     for (const b of this.boats) {
       b.group.position.y = b.baseY + Math.sin(state.clock * 1.8 + b.phase) * 0.035;
@@ -3586,28 +3698,7 @@ export class ThreeRenderer {
       this.cat.rotation.y = -state.playerYaw;
     }
 
-    // Update pedestrians
-    while (this.pedPool.length < state.pedestrians.length) {
-      this.pedPool.push(this.buildPedestrian());
-    }
-    for (let i = 0; i < this.pedPool.length; i++) {
-      const pInst = this.pedPool[i];
-      if (i >= state.pedestrians.length) {
-        pInst.root.visible = false;
-        continue;
-      }
-      const p = state.pedestrians[i];
-      if(Math.hypot(p.x-state.playerX,p.z-state.playerZ)>([65,105,170][state.quality]||105)){pInst.root.visible=false;continue;}
-      pInst.root.visible = true;
-      pInst.root.position.set(p.x, p.y, p.z);
-      pInst.root.rotation.y = -p.yaw;
-      pInst.coatMat.color.setRGB(p.color[0], p.color[1], p.color[2]);
-      const sw = Math.sin(p.phase * 6) * 0.25;
-      pInst.leftLeg.rotation.x = sw;
-      pInst.rightLeg.rotation.x = -sw;
-      pInst.leftArm.rotation.x = -sw * 0.6;
-      pInst.rightArm.rotation.x = sw * 0.6;
-    }
+    this.drawWalkers(state,mobile);
 
     // Mission & destination beacons + street route
     if (state.missionPos) {

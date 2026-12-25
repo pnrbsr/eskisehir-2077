@@ -290,6 +290,8 @@ export function buildCivicLandmarks(
   };
 
   const addBench = (parent: THREE.Object3D, x: number, z: number, yaw = 0) => {
+    const worldPoint=parent.localToWorld(new THREE.Vector3(x,0,z));
+    if(!spatial.dryFootprint(worldPoint.x,worldPoint.z,2,.64))return;
     const b = new THREE.Group();
     b.position.set(x, 0, z);
     b.rotation.y = yaw;
@@ -308,6 +310,8 @@ export function buildCivicLandmarks(
   };
 
   const addLamp = (parent: THREE.Object3D, x: number, z: number) => {
+    const worldPoint=parent.localToWorld(new THREE.Vector3(x,0,z));
+    if(!spatial.dryFootprint(worldPoint.x,worldPoint.z,.45,.45))return;
     const post = new THREE.Mesh(lampPostGeo, darkMarbleMat);
     post.position.set(x, 1.9, z);
     parent.add(post);

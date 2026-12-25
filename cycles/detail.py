@@ -32,8 +32,6 @@ for group in templates:
 for outline,tris,H,ident in d['buildings']:
     D=(V((*outline[0],0))-O).length
     if D>330 or not tris:continue
-    tower=D>100 and ident%13==2 and len(tris)>=2
-    if tower:H=3.6*(10+ident%22)
     H=max(H,3.1)
     a,t,c=[V((*p,H)) for p in max(tris,key=lambda tri:abs((V(tri[1])-V(tri[0])).cross(V(tri[2])-V(tri[0]))))]
     q=(a+t+c)/3
@@ -41,8 +39,8 @@ for outline,tris,H,ident in d['buildings']:
     box(iron,q+Z*.49,2.52,1.8,.98)
     box(steel,q+Z*1.01,2.65,1.98,.12)
     for j in range(6):box(steel,q+Z*(.14+j*.14),2.58,1.85,.042)
-    if ident%3==0 or tower:
-        h=9 if tower else 3.8
+    if ident%3==0:
+        h=3.8
         box(steel,q+Z*(h/2),.105,.105,h)
         box(warm,q+Z*h,.19,.19,.24)
         for z in [1.8,2.3,3]:box(steel,q+Z*z,1.26,.046,.046)

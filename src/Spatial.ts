@@ -42,6 +42,20 @@ if(this.blockedBuilding(x,z,r))return true;
 if(this.bridgeAt(x,z,r))return false;
 return this.inWater(x,z,r);
 }
+// Circumscribed footprint covers both ends and corners at every yaw.
+dryFootprint(x:number,z:number,width:number,depth:number){
+  return !this.inWater(x,z,Math.hypot(width,depth)/2+.12);
+}
+dryBank(x:number,z:number,yaw:number,side:number,offset:number,width:number,depth:number){
+  const nx=Math.cos(yaw)*side,nz=Math.sin(yaw)*side;
+  for(let d=offset;d<=offset+14;d+=.8){
+    const bx=x+nx*d,bz=z+nz*d;
+    if(!this.dryFootprint(bx,bz,width,depth))continue;
+    if(this.blockedBuilding(bx,bz,1.15)||this.nearRail(bx,bz,2.25)||
+      this.roads.query(bx,bz,2).some(s=>segmentDistance([bx,bz],s.a,s.b)<s.road.width/2+.6))return;
+    return {x:bx,z:bz};
+  }
+}
 inWater(x:number,z:number,r:number){
 const onIsland=this.waterIslands.query(x,z).some(poly=>inside([x,z],poly));
 if(!onIsland&&this.waters.query(x,z).some(poly=>inside([x,z],poly)))return true;

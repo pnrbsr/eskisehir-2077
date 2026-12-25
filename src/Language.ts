@@ -3,6 +3,13 @@
 export type Language='tr'|'en';
 
 const phrases:Record<string,string>={
+'Olta at':'Cast line','Porsuk kıyısına git':'Go to the riverbank','Şamandırayı izle…':'Watch the float…',
+'Balık vurdu! Çek':'Fish on! Reel in','Suya dönüyor…':'Releasing…','Oltayı kaldır':'Put rod away',
+'Porsuk’ta balık tut':'Fish on the Porsuk','Kıyıya git ve olta at':'Go to the bank and cast',
+'Buradan olta at':'Cast from here','Balık tutmaya devam et':'Continue fishing','Oltana dön':'Return to your rod',
+'Olta at · Çek · Suya bırak':'Cast · Reel in · Release','Balık kaçtı. F ile yeniden dene.':'It got away. Press F to try again.',
+'Porsuk kıyısına gitmek için tekrar F tuşuna bas.':'Press F again to go to the riverbank.',
+'KONUM':'LOCATION','Yaklaşık konum':'Approximate location','Adres kaynağı ↗':'Address source ↗','Giriş doğrulanmadı':'Entrance unverified','Harita noktası':'Map point','Haritadaki alanın merkezi':'Mapped area center',
 'Bisiklete bin':'Ride a bike','Bisikletten in':'Dismount','Bisiklet':'Bike',
 'Bisiklet · W pedal · A/D yön · S fren · Y in':'Bike · W pedal · A/D steer · S brake · Y dismount',
 'Tramvay durağına rota':'Route to tram stop',

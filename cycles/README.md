@@ -10,7 +10,7 @@ Blender 5.3.1 ile **Eskisehir-2077-Motion.blend** dosyasını aç. Sahne kendi i
 
 [© OpenStreetMap katkıcıları, ODbL](https://www.openstreetmap.org/copyright). Projenin 14 Aralık 2026 tarihli yerel haritası kullanıldı. Türetilmiş harita verisi district.json aynı lisansa tabidir. Bina izleri, yollar, parklar, nehir ve hatlar yerel metre koordinatlarındadır. Doğu +X, kuzey +Y, yukarı +Z. Kesim sınırı 2.050 × 1.900 m. 5.082 bina parçası var. Ayrıntılar köprü çevresinde yoğunlaşır.
 
-Zemin düzdür. Kıyı duvarları, ağaçlar, köprü ve tramvay tasarımları yaklaşık modeldir. Ana kanalın yarı genişliği 10,8 m, su kotu −1,65 m kabul edildi. Cam kuleler ve cepheler 2077 kurgusu için üretildi. Tramvay köprü boyunca 17,6 m ilerler. Çevre binaları dış kabuk olarak modellenmiştir.
+Zemin düzdür. Kıyı duvarları, ağaçlar, köprü ve tramvay tasarımları yaklaşık modeldir. Ana kanalın yarı genişliği 10,8 m, su kotu −1,65 m kabul edildi. Bina yükseklikleri yerel haritadan gelir ve en az 3,1 m kabul edilir. Haritada tahmini yükseklikler de bulunur. 2077 kurgusu cephe, tramvay ve aydınlatma detaylarında korunur. Tramvay köprü boyunca 17,6 m ilerler. Çevre binaları dış kabuk olarak modellenmiştir.
 
 ## Fizik ve doğrulama
 
@@ -38,3 +38,11 @@ $blender = 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe'
 & $blender -b Eskisehir-2077.blend --python-exit-code 1 -P animate.py
 & $blender -b Eskisehir-2077-Motion.blend --python-exit-code 1 -P check_motion.py -- --preview
 ```
+
+## Tarayıcı uyarlaması
+
+Oyun çalışma sırasında Blender dosyası açmaz. Köprü ve araç konumları oyun haritasına uyarlandı. 100 başlangıç pozundan yakındaki yasal şeritlere uygun olanlar kullanılır. Aynı anda en fazla 11 araç çalışır. Oyunda sekiz yaya İki Eylül Köprüsü kenarlarında yürür. Orta geçiş ve girişler açık kalır. ESTRAM mevcut durak ve çarpışma sistemini kullanır.
+
+Dalga eğimleri ve şamandıra yükseklikleri 48 Hz çözümden saniyede 8 örnekle alınır. Düşük kalitede ve çözünürlük ölçeği 0,8 altına indiğinde ek su efekti kapanır. Normal haritası ve şamandıralar çalışmaya devam eder.
+
+Harita güncellenirse önce yukarıdaki hazırlık adımlarını motion_data.py dahil çalıştır. Ardından proje kökünde NumPy ve Pillow ile `python scripts/bake-motion.py` çalıştır. `node scripts/check-motion.cjs` gerçek haritada trafik, köprü, yaya çizim grupları ve su verisini sınar. Bu test GPU kare hızını ölçmez.

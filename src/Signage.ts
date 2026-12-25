@@ -1,3 +1,4 @@
+import {inAdalarPilot} from './AdalarPilot';
 import * as THREE from 'three';
 import { buildingOutline, distance, inside, length, nearPath, sample, segmentDistance } from './MapData';
 import type { Building, MapData, P, POI } from './MapData';
@@ -192,19 +193,31 @@ export function createTramStopTexture(name: string): THREE.CanvasTexture {
   return tex;
 }
 
+const pilotMaps=new WeakMap<MapData,boolean>();
+function pilotMap(data:MapData){
+  let enabled=pilotMaps.get(data);
+  if(enabled===undefined){
+    enabled=data.roads.some(r=>r.bridge&&r.id===460330485);
+    pilotMaps.set(data,enabled);
+  }
+  return enabled;
+}
+
 export function placeBuilding(data:MapData,poi:POI):Building|undefined {
   if(poi.tags?.fixme==='Yaklaşık konum')return;
   const point:P=[poi.x,poi.z];
   const street=poi.tags?.['addr:street'],number=poi.tags?.['addr:housenumber'];
+  const pilot=pilotMap(data)&&inAdalarPilot(...point);
   let best:Building|undefined,bestScore=Infinity;
   for(const building of sharedSpatial(data).buildings.query(...point,18)){
+    if(pilot&&(building.tags?.source==='eskisehir-infill'||building.tags?.localModel))continue;
     if(poi.osm?.type==='way'&&building.id===poi.osm.id)return building;
     const outline=buildingOutline(building.points);
     const edge=nearPath(point,outline);
     const contains=inside(point,outline);
     const matchesAddress=street&&number&&building.tags?.['addr:street']===street&&building.tags?.['addr:housenumber']===number;
     const score=contains?edge/(edge+1)-2:matchesAddress&&edge<=18?edge/19-1:edge;
-    if((contains||matchesAddress&&edge<=18||edge<=8)&&score<bestScore){
+    if((contains||matchesAddress&&edge<=18||(!pilot&&edge<=8))&&score<bestScore){
       best=building;
       bestScore=score;
     }
@@ -242,7 +255,10 @@ export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<numb
     let bestScore = Infinity;
     let chosen: { a: P; b: P; height: number } | null = null;
 
+    const pilot=pilotMap(data)&&inAdalarPilot(poi.x,poi.z);
     const building=placeBuilding(data,poi);
+    // A business pin alone cannot justify a facade sign or a freestanding street obstacle.
+    if(pilot&&!building&&!['park','attraction','museum'].includes(poi.type))continue;
     if (building) {
       const outline = buildingOutline(building.points);
       for (let i = 1; i < outline.length; i++) {
@@ -255,7 +271,20 @@ export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<numb
         const mid: P = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
         const dRoad = nearestRoadDist(mid);
         // Strongly prefer the building wall facing a street over a back alley wall!
-        const score = dPoi + dRoad * 1.9;
+        let score = dPoi + dRoad * 1.9;
+        const street=poi.tags?.['addr:street'];
+        if(pilot&&street){
+          // Prefer the exterior side facing the named street. Check only nearby segments.
+          const nx=(b[1]-a[1])/len,nz=(a[0]-b[0])/len;
+          for(const seg of index.roads.query(...mid,32)){
+            if(seg.road.name!==street)continue;
+            const dx=seg.b[0]-seg.a[0],dz=seg.b[1]-seg.a[1];
+            const u=Math.max(0,Math.min(1,((mid[0]-seg.a[0])*dx+(mid[1]-seg.a[1])*dz)/(dx*dx+dz*dz||1)));
+            const facing=(seg.a[0]+u*dx-mid[0])*nx+(seg.a[1]+u*dz-mid[1])*nz;
+            const gap=segmentDistance(mid,seg.a,seg.b);
+            if(facing>0&&gap<32)score=Math.min(score,dPoi+gap-24);
+          }
+        }
         if (score < bestScore) {
           bestScore = score;
           chosen = { a, b, height: building.height };
@@ -270,7 +299,9 @@ export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<numb
       const dz = (b[1] - a[1]) / len;
       const nx = dz;
       const nz = -dx;
-      const t = Math.max(0.18, Math.min(0.82, ((poi.x - a[0]) * dx + (poi.z - a[1]) * dz) / len));
+      const width = Math.min(5.2, Math.max(2.4, len * 0.62));
+      const margin=pilot?width/(2*len):.18;
+      const t = Math.max(margin, Math.min(1-margin, ((poi.x - a[0]) * dx + (poi.z - a[1]) * dz) / len));
       const x = a[0] + (b[0] - a[0]) * t + nx * 0.24;
       const z = a[1] + (b[1] - a[1]) * t + nz * 0.24;
 
@@ -279,7 +310,6 @@ export function computeShopMounts(data: MapData, modeledPoiIds: ReadonlySet<numb
       if (usedSlots.has(slot)) continue;
       usedSlots.add(slot);
 
-      const width = Math.min(5.2, Math.max(2.4, len * 0.62));
       const signY = Math.max(1.2,Math.min(height - 0.55, 3.35));
       // Local +Z faces outward along (nx, 0, nz): Three.js rotation.y = atan2(nx, nz)
       mounts.push({
