@@ -1,0 +1,9 @@
+runtime/
+__pycache__/
+*.log
+*.blend1
+*.zip
+*.json
+*.png
+*.blend
+frames/
